@@ -1,0 +1,170 @@
+type Event: codec {
+    latency_us: u64
+}
+
+fn by_latency(e: Event) -> u64 {
+    e.latency_us
+}
+
+@test
+pub fn emitted_rows_drain_under_zero_bytes() -> Result[(), String] waits {
+    let (clock, _) = provide.clock(1000, 3600000)
+    let mut config = spec("fixed", 42, by_latency)
+    config.handles = 1
+    config.batch_bytes = 4096
+    config.file_bytes = 1048576
+    config.slots = 4
+    config.compression = Uncompressed
+    let Ok((take owner, take output)) = new(take config, clock, std.codec.of()) else {
+        return Error("fixed schema must open")
+    }
+    let mut table = take owner
+    let visible = watch(table)
+    {
+        let Ok(take producer) = handle(mut table) else {
+            return Error("producer charge must fit")
+        }
+        let mut h = take producer
+        let result = bound bytes 0 {
+            emit(mut h, Event(latency_us: 1))
+            emit_at(mut h, 3599999999, Event(latency_us: 2))
+        }
+        if let Error(_) = result {
+            return Error("zero byte bound refused")
+        }
+    }
+    stop(take table, 1000)
+    let mut keys: List[String] = list.new()
+    let report = drain(take output, scoped fn(key: String, take body: Bytes) -> (Put, Bytes) {
+        if list.slice(body, 0, 4) != b"PAR1" || list.slice(body, list.len(body) - 4, list.len(body)) != b"PAR1" {
+            fail("partial Parquet publication")
+        }
+        list.push(mut keys, clone(key))
+        (Stored, take body)
+    })
+    if report.seen != 2 || report.rows != 2 || report.files != 2 || report.lost_rows != 0 || stats(visible).rows != 2 {
+        return Error("stop and the producer finalizer must publish both rows and final stats")
+    }
+    if keys[0] != "fixed/dt=1970-01-01/hour=01/000000000000002a-0000000000000000.parquet" || keys[1] != "fixed/dt=1970-01-01/hour=00/000000000000002a-0000000000000001.parquet" {
+        return Error("explicit and anchored timestamps must land under their actual UTC hour")
+    }
+    Ok(())
+}
+
+type WideEvent: codec {
+    label: String
+}
+
+@test
+pub fn variable_width_open_refuses_without_bounded_codec() -> Result[(), String] {
+    let (c, _) = provide.clock(0, 0)
+    let config = spec("wide", 7, fn(e: WideEvent) -> u64 {
+        hash(e.label)
+    })
+    match new(take config, c, std.codec.of()) {
+        Error(BoundedCodecUnavailable) => Ok(()),
+        _ => Error("variable-width rows require a non-growing codec admission API"),
+    }
+}
+
+@test
+pub fn flood_thins_inside_the_admitted_buffers() -> Result[(), String] waits {
+    let (c, _) = provide.clock(0, 0)
+    let mut cfg = spec("flood", 177, by_latency)
+    cfg.handles = 1
+    cfg.batch_bytes = 4096
+    cfg.file_bytes = 1048576
+    cfg.slots = 1
+    let (take t, take d) = result.unwrap(new(take cfg, c, std.codec.of()))
+    let mut owner = take t
+    let mut h = result.unwrap(handle(mut owner))
+    let n = 1000000u64
+    let _ = bound bytes 0 {
+        for i in 0u64 .. n {
+            emit_at(mut h, 0, Event(latency_us: i))
+        }
+    }
+    let snapshot = handle_stats(h)
+    if snapshot.thinned == 0 {
+        return Error("a stalled drain must thin the same buffer")
+    }
+    {
+        let finished = take h
+    }
+    stop(take owner, 0)
+    let report = drain(take d, scoped fn(_key: String, take output: Bytes) -> (Put, Bytes) {
+        (Stored, take output)
+    })
+    if report.seen != n || report.kept != report.rows + report.thinned + report.lost_rows || report.rows > 2 * (4096 / 24) || report.rows == 0 {
+        return Error("every kept event must be delivered, thinned, or charged as a loss")
+    }
+    Ok(())
+}
+
+@test
+pub fn stop_drains_sent_buffers_and_refuses_late_handle_flush() -> Result[(), String] waits {
+    let (c, hand0) = provide.clock(0, 0)
+    let mut hand = take hand0
+    let mut proof = spec("shutdown", 99, by_latency)
+    proof.handles = 1
+    proof.spares = 1
+    let (take t, take d) = result.unwrap(new(take proof, c, std.codec.of()))
+    let mut owner = take t
+    let mut h = result.unwrap(handle(mut owner))
+    emit_at(mut h, 0, Event(latency_us: 1))
+    flush(mut h)
+    emit_at(mut h, 0, Event(latency_us: 2))
+    stop(take owner, 1)
+    clock.advance_to(mut hand, 1000000)
+    let report = drain(take d, scoped fn(_key: String, take output: Bytes) -> (Put, Bytes) {
+        (Stored, take output)
+    })
+    flush(mut h)
+    let late = handle_stats(h)
+    if report.rows != 1 || report.seen != 1 || late.lost_rows != 1 || late.lost_weight != 1 {
+        return Error("one sent row must drain and the late handle must account for its retained row")
+    }
+    Ok(())
+}
+
+type Parked: send {
+    producer: Handle[Event],
+    ready: Sender[()],
+    park: Receiver[()],
+}
+
+fn park_after_emit(take p: Parked) waits {
+    let Parked(producer: take producer, ready: take ready, park: take park) = take p
+    let mut h = take producer
+    emit_at(mut h, 0, Event(latency_us: 37))
+    let _ = channel.send(ready, ())
+    let _ = channel.receive(park)
+}
+
+@test
+pub fn cancelled_producer_finalizes_without_waiting(tasks: Tasks) -> Result[(), String] waits {
+    let (c, _) = provide.clock(0, 0)
+    let mut cfg = spec("cancel", 9, by_latency)
+    cfg.handles = 1
+    let (take t, take d) = result.unwrap(new(take cfg, c, std.codec.of()))
+    let mut owner = take t
+    let h = result.unwrap(handle(mut owner))
+    let (tx, rx): (Sender[()], Receiver[()]) = channel.new(1)
+    let (hold, park): (Sender[()], Receiver[()]) = channel.new(1)
+    let mut worker = task.spawn(tasks, bytes 65536, Parked(producer: take h, ready: take tx, park: take park), park_after_emit)
+    result.unwrap(channel.receive(rx))
+    task.cancel(mut worker)
+    let cancelled = task.join(take worker)
+    let _ = channel.try_send(hold, ())
+    if let Ok(()) = cancelled {
+        return Error("the producer must be cancelled while parked")
+    }
+    stop(take owner, 1)
+    let report = drain(take d, scoped fn(_key: String, take output: Bytes) -> (Put, Bytes) {
+        (Stored, take output)
+    })
+    if report.rows != 1 || report.seen != 1 || report.lost_rows != 0 {
+        return Error("the cancelled producer did not publish its one retained row")
+    }
+    Ok(())
+}

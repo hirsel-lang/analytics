@@ -1,0 +1,270 @@
+const T_TRUE: u8 = 1
+
+const T_I32: u8 = 5
+
+const T_I64: u8 = 6
+
+const T_BINARY: u8 = 8
+
+const T_LIST: u8 = 9
+
+const T_STRUCT: u8 = 12
+
+fn varint(mut out: Bytes, value: u64) {
+    let mut n = value
+    while n >= 128 {
+        list.push(mut out, int.truncate((n & 127) | 128))
+        n >>= 7
+    }
+    list.push(mut out, int.truncate(n))
+}
+
+fn zigzag(mut out: Bytes, n: i64) {
+    let bits: u64 = int.truncate(n)
+    let sign: u64 = if n < 0 {
+        0xffffffffffffffff
+    } else {
+        0
+    }
+    varint(mut out, (bits << 1) ^ sign)
+}
+
+fn field(mut out: Bytes, mut prev: u8, id: u8, kind: u8) {
+    if id > prev && id - prev <= 15 {
+        list.push(mut out, ((id - prev) << 4) | kind)
+    } else {
+        list.push(mut out, kind)
+        zigzag(mut out, int.widen(id))
+    }
+    prev = id
+}
+
+fn sequence(mut out: Bytes, count: u64, kind: u8) {
+    if count < 15 {
+        let size: u8 = int.narrow(count)
+        list.push(mut out, (size << 4) | kind)
+    } else {
+        list.push(mut out, 0xf0 | kind)
+        varint(mut out, count)
+    }
+}
+
+fn i32_field(mut out: Bytes, mut prev: u8, id: u8, n: u64) {
+    let v: i32 = int.narrow(n)
+    field(mut out, mut prev, id, T_I32)
+    zigzag(mut out, int.widen(v))
+}
+
+fn i64_field(mut out: Bytes, mut prev: u8, id: u8, n: u64) {
+    field(mut out, mut prev, id, T_I64)
+    zigzag(mut out, int.narrow(n))
+}
+
+fn binary(mut out: Bytes, value: Bytes) {
+    varint(mut out, list.len(value))
+    list.append(mut out, value)
+}
+
+fn binary_field(mut out: Bytes, mut prev: u8, id: u8, value: Bytes) {
+    field(mut out, mut prev, id, T_BINARY)
+    binary(mut out, value)
+}
+
+fn list_field(mut out: Bytes, mut prev: u8, id: u8, count: u64, kind: u8) {
+    field(mut out, mut prev, id, T_LIST)
+    sequence(mut out, count, kind)
+}
+
+fn end_struct(mut out: Bytes) {
+    list.push(mut out, 0)
+}
+
+fn physical(k: Kind) -> u64 {
+    match k {
+        Bool => 0,
+        Int => 2,
+        Uint => 2,
+        Micros => 2,
+        Double => 5,
+        Text => 6,
+        Blob => 6,
+    }
+}
+
+fn page_header(mut out: Bytes, plain: u64, stored: u64, count: u64, is_dictionary: bool, encoding: u64) {
+    let mut prev = 0u8
+    i32_field(mut out, mut prev, 1, if is_dictionary {
+        2
+    } else {
+        0
+    })
+    i32_field(mut out, mut prev, 2, plain)
+    i32_field(mut out, mut prev, 3, stored)
+    field(mut out, mut prev, if is_dictionary {
+        7
+    } else {
+        5
+    }, T_STRUCT)
+    let mut page = 0u8
+    i32_field(mut out, mut page, 1, count)
+    i32_field(mut out, mut page, 2, encoding)
+    if !is_dictionary {
+        i32_field(mut out, mut page, 3, 3)
+        i32_field(mut out, mut page, 4, 3)
+    }
+    end_struct(mut out)
+    end_struct(mut out)
+}
+
+fn logical(mut out: Bytes, mut parent: u8, k: Kind) {
+    let (converted, tag): (u64, u8) = match k {
+        Int => (18, 10),
+        Uint => (14, 10),
+        Text => (0, 1),
+        Micros => (10, 8),
+        _ => {
+            return
+        },
+    }
+    i32_field(mut out, mut parent, 6, converted)
+    field(mut out, mut parent, 10, T_STRUCT)
+    let mut union_id = 0u8
+    field(mut out, mut union_id, tag, T_STRUCT)
+    let mut inner = 0u8
+    if k == Int || k == Uint {
+        field(mut out, mut inner, 1, 3)
+        list.push(mut out, 64)
+        field(mut out, mut inner, 2, if k == Int {
+            T_TRUE
+        } else {
+            2
+        })
+    } else if k == Micros {
+        field(mut out, mut inner, 1, T_TRUE)
+        field(mut out, mut inner, 2, T_STRUCT)
+        let mut time_unit = 0u8
+        field(mut out, mut time_unit, 2, T_STRUCT)
+        end_struct(mut out)
+        end_struct(mut out)
+    }
+    end_struct(mut out)
+    end_struct(mut out)
+}
+
+fn schema(mut out: Bytes, columns: List[Column]) {
+    let count = list.len(columns)
+    sequence(mut out, count + 1, T_STRUCT)
+    let mut root = 0u8
+    binary_field(mut out, mut root, 4, b"schema")
+    i32_field(mut out, mut root, 5, count)
+    end_struct(mut out)
+    for col in columns {
+        let mut leaf = 0u8
+        i32_field(mut out, mut leaf, 1, physical(col.kind))
+        i32_field(mut out, mut leaf, 3, if col.nullable {
+            1
+        } else {
+            0
+        })
+        binary_field(mut out, mut leaf, 4, string.as_bytes(col.name))
+        logical(mut out, mut leaf, col.kind)
+        end_struct(mut out)
+    }
+}
+
+fn chunk_metadata(mut out: Bytes, col: Column, ck: Chunk, compression: Compression) {
+    let dict = if let Some(_) = ck.dict_at {
+        true
+    } else {
+        false
+    }
+    let mut prev = 0u8
+    i64_field(mut out, mut prev, 2, 0)
+    field(mut out, mut prev, 3, T_STRUCT)
+    let mut meta = 0u8
+    i32_field(mut out, mut meta, 1, physical(col.kind))
+    list_field(mut out, mut meta, 2, if dict {
+        3
+    } else {
+        2
+    }, T_I32)
+    zigzag(mut out, 0)
+    zigzag(mut out, 3)
+    if dict {
+        zigzag(mut out, 8)
+    }
+    list_field(mut out, mut meta, 3, 1, T_BINARY)
+    binary(mut out, string.as_bytes(col.name))
+    i32_field(mut out, mut meta, 4, if compression == Uncompressed {
+        0
+    } else {
+        6
+    })
+    i64_field(mut out, mut meta, 5, ck.values)
+    i64_field(mut out, mut meta, 6, ck.plain_size)
+    i64_field(mut out, mut meta, 7, ck.stored_size)
+    i64_field(mut out, mut meta, 9, ck.data_at)
+    if let Some(at) = ck.dict_at {
+        i64_field(mut out, mut meta, 11, at)
+    }
+    field(mut out, mut meta, 12, T_STRUCT)
+    let mut stats = 0u8
+    i64_field(mut out, mut stats, 3, ck.nulls)
+    if let Some(max) = ck.max {
+        binary_field(mut out, mut stats, 5, max)
+    }
+    if let Some(min) = ck.min {
+        binary_field(mut out, mut stats, 6, min)
+    }
+    end_struct(mut out)
+    end_struct(mut out)
+    end_struct(mut out)
+}
+
+fn row_group(mut out: Bytes, columns: List[Column], group: Group, compression: Compression) {
+    let mut prev = 0u8
+    let count = list.len(columns)
+    list_field(mut out, mut prev, 1, count, T_STRUCT)
+    let mut plain = 0u64
+    let mut stored = 0u64
+    for i in 0u64 .. count {
+        let ck = group.chunks[i]
+        chunk_metadata(mut out, columns[i], ck, compression)
+        plain += ck.plain_size
+        stored += ck.stored_size
+    }
+    i64_field(mut out, mut prev, 2, plain)
+    i64_field(mut out, mut prev, 3, group.rows)
+    i64_field(mut out, mut prev, 6, stored)
+    end_struct(mut out)
+}
+
+fn footer(mut out: Bytes, columns: List[Column], groups: List[Group], compression: Compression, count: u64, notes: List[Note]) {
+    let mut prev = 0u8
+    i32_field(mut out, mut prev, 1, 1)
+    field(mut out, mut prev, 2, T_LIST)
+    schema(mut out, columns)
+    i64_field(mut out, mut prev, 3, count)
+    list_field(mut out, mut prev, 4, list.len(groups), T_STRUCT)
+    for group in groups {
+        row_group(mut out, columns, group, compression)
+    }
+    if list.len(notes) != 0 {
+        list_field(mut out, mut prev, 5, list.len(notes), T_STRUCT)
+        for entry in notes {
+            let mut kv = 0u8
+            binary_field(mut out, mut kv, 1, string.as_bytes(entry.key))
+            binary_field(mut out, mut kv, 2, string.as_bytes(entry.value))
+            end_struct(mut out)
+        }
+    }
+    binary_field(mut out, mut prev, 6, b"hirsel.ai/analytics")
+    list_field(mut out, mut prev, 7, list.len(columns), T_STRUCT)
+    for _ in columns {
+        let mut order = 0u8
+        field(mut out, mut order, 1, T_STRUCT)
+        end_struct(mut out)
+        end_struct(mut out)
+    }
+    end_struct(mut out)
+}

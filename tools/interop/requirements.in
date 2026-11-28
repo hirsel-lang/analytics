@@ -1,0 +1,5 @@
+duckdb==1.4.3
+pyarrow==22.0.0
+pytz==2025.2
+thrift==0.22.0
+zstandard==0.25.0

@@ -1,0 +1,11 @@
+pkg_v1.Package(
+    name: "hirsel.ai/analytics_interop",
+    version: "1.0.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("analytics", Published(package: "hirsel.ai/analytics", major: 1,
+            root: "@ANALYTICS_ROOT@", locator: Archive("analytics.hpkg"), authority: [Dir, Clock, Random])),
+    ],
+)

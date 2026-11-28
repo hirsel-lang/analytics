@@ -1,0 +1,16 @@
+@test
+pub fn compact_field_deltas_and_list_sizes() -> Result[(), String] {
+    let mut out: Bytes = list.new()
+    let mut prev = 0u8
+    field(mut out, mut prev, 1, 5)
+    zigzag(mut out, -65)
+    field(mut out, mut prev, 17, 9)
+    sequence(mut out, 14, 12)
+    sequence(mut out, 15, 8)
+    list.push(mut out, 0)
+    if out == b"\x15\x81\x01\x09\x22\xec\xf8\x0f\x00" {
+        Ok(())
+    } else {
+        Error("Compact field delta, zigzag integer, or sequence length")
+    }
+}

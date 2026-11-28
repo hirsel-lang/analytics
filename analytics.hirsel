@@ -1,0 +1,385 @@
+pub type Micros: codec {
+    unix_micros: i64
+}
+
+pub type Spec[T]: send {
+    name: String,
+    seed: u64,
+    key: fn(T) -> u64,
+    handles: u64,
+    batch_bytes: u64,
+    spares: u64,
+    budget: u32,
+    window_ms: u64,
+    slots: u64,
+    row_bytes: u64,
+    flush_ms: u64,
+    file_bytes: u64,
+    group_rows: u64,
+    compression: parquet.Compression,
+}
+
+pub fn spec[T](take name: String, seed: u64, key: fn(T) -> u64) -> Spec[T] {
+    Spec(name: take name, seed, key, handles: 64, batch_bytes: 65536, spares: 1, budget: 0, window_ms: 60000, slots: 1024, row_bytes: 65520, flush_ms: 60000, file_bytes: 16777216, group_rows: 131072, compression: Zstd(3))
+}
+
+pub type Error = Schema(plan.Refusal) | BoundedCodecUnavailable | Config(String) | Capacity(Capacity)
+
+pub type HandleError = Exhausted | Capacity(Capacity)
+
+pub type Put = Stored | Retry | Fatal
+
+pub type Stats: shareable + send {
+    seen: u64,
+    kept: u64,
+    thinned: u64,
+    oversize: u64,
+    lost_rows: u64,
+    lost_weight: u64,
+    rows: u64,
+    files: u64,
+    size_bytes: u64,
+    put_retries: u64,
+    put_failures: u64,
+}
+
+type Batch: send {
+    index: u64,
+    body: Bytes,
+    delta: Stats,
+    terminal: bool
+}
+
+type Message: send = Data(Batch) | Stop(u64)
+
+pub opaque type Table[T: codec] {
+    cfg: Spec[T],
+    tx: Sender[Message],
+    returns: List[Option[Receiver[Bytes]]],
+    clock: Clock,
+    mono: u64,
+    wall: i64,
+    width: u64,
+    encoder: std.codec.Codec[T],
+    issued: u64,
+    latest_stats: Latest[Stats],
+}
+
+pub opaque type Drain: send {
+    plan: plan.Plan,
+    name: String,
+    seed: u64,
+    clock: Clock,
+    rx: Receiver[Message],
+    returns: List[Sender[Bytes]],
+    latest_stats: Latest[Stats],
+    file_bytes: u64,
+    flush_ms: u64,
+    group_rows: u64,
+    compression: parquet.Compression,
+}
+
+pub opaque type Watch: send {
+    latest_stats: Latest[Stats]
+}
+
+type HandleState[T: codec]: send {
+    tx: Sender[Message],
+    back: Receiver[Bytes],
+    index: u64,
+    active: Bytes,
+    spares: List[Bytes],
+    sampler: sample.Sampler,
+    rng: std.rand.Pcg,
+    encoder: std.codec.Codec[T],
+    key: fn(T) -> u64,
+    clock: Clock,
+    mono: u64,
+    wall: i64,
+    room: u64,
+    flush_us: i64,
+    started: Option[i64],
+    delta: Stats,
+    closed: bool,
+}
+
+pub opaque resource type Handle[T: codec]: send {
+    state: HandleState[T]
+} drop(h) {
+    if !h.state.closed {
+        let body = replace(mut h.state.active, list.new())
+        let last = Batch(index: h.state.index, body: take body, delta: h.state.delta, terminal: true)
+        let _ = channel.try_send(h.state.tx, Data(take last))
+    }
+}
+
+fn empty_stats() -> Stats {
+    Stats(seen: 0, kept: 0, thinned: 0, oversize: 0, lost_rows: 0, lost_weight: 0, rows: 0, files: 0, size_bytes: 0, put_retries: 0, put_failures: 0)
+}
+
+fn acceptable_name(name: String) -> bool {
+    let raw = string.as_bytes(name)
+    if list.len(raw) == 0 || list.len(raw) > 128 {
+        return false
+    }
+    for c in raw {
+        if !(c >= b'a' && c <= b'z' || c >= b'0' && c <= b'9' || c == b'_') {
+            return false
+        }
+    }
+    true
+}
+
+fn valid[T](s: Spec[T]) -> bool {
+    if let Zstd(level) = s.compression {
+        if level < 1 || level > 22 {
+            return false
+        }
+    }
+    acceptable_name(s.name) && s.handles > 0 && s.handles <= 65536 && s.spares > 0 && s.spares <= 64 && s.batch_bytes >= 4096 && s.batch_bytes <= 0x7fffffff && s.batch_bytes % 8 == 0 && s.row_bytes > 0 && s.slots > 0 && s.slots <= 0x100000000 && (s.slots & (s.slots - 1)) == 0 && s.window_ms > 0 && s.window_ms <= 0x7fffffffffffffff / 1000 && s.flush_ms > 0 && s.flush_ms <= 0x7fffffffffffffff / 1000000 && s.file_bytes >= s.batch_bytes && s.file_bytes <= 0x7fffffff && s.group_rows > 0 && s.group_rows <= 0x7fffffff
+}
+
+pub fn hash(s: String) -> u64 {
+    let raw = string.as_bytes(s)
+    std.check.xxh3(raw, 0, list.len(raw))
+}
+
+pub fn handle_bytes[T: codec](s: Spec[T]) -> u64 {
+    if !valid(s) {
+        return 0
+    }
+    let one = option.unwrap(charge.seq(bytes[u8], s.batch_bytes))
+    let spare = option.unwrap(charge.seq(bytes[Bytes], s.spares))
+    let sampler = option.unwrap(charge.seq(bytes[u64], s.slots))
+    let block = option.unwrap(charge.block(bytes[HandleState[T]], 0))
+    (1 + s.spares) * one + spare + sampler + block
+}
+
+pub fn table_bytes[T](s: Spec[T]) -> u64 {
+    if !valid(s) {
+        return 0
+    }
+    let messages = option.unwrap(charge.channel(bytes[Message], s.handles * (1 + s.spares) + 1))
+    let return_queues = s.handles * option.unwrap(charge.channel(bytes[Bytes], 1 + s.spares))
+    let rx = option.unwrap(charge.seq(bytes[Option[Receiver[Bytes]]], s.handles))
+    let tx = option.unwrap(charge.seq(bytes[Sender[Bytes]], s.handles))
+    let counters = option.unwrap(charge.latest()) + option.unwrap(charge.counted(bytes[Stats]))
+    messages + return_queues + rx + tx + counters + 256
+}
+
+pub fn drain_bytes[T](s: Spec[T]) -> u64 {
+    if !valid(s) {
+        return 0
+    }
+    16 * s.file_bytes + 1048576
+}
+
+fn planned[T: codec](c: std.codec.Codec[T]) -> Result[plan.Plan, Error] {
+    match isolate(scoped fn() -> Result[plan.Plan, plan.Refusal] {
+        plan.of(c)
+    }) {
+        Error(cap) => Error(Capacity(cap)),
+        Ok(Ok(Ok(take p))) => Ok(take p),
+        Ok(Ok(Error(take refusal))) => Error(Schema(take refusal)),
+        Ok(Error(causes)) => {
+            for cause in causes {
+                if let Capacity(cap) = cause.kind {
+                    return Error(Capacity(cap))
+                }
+            }
+            Error(Config("codec description refused"))
+        },
+    }
+}
+
+pub fn new[T: codec](take s: Spec[T], c: Clock, encoder: std.codec.Codec[T]) -> Result[(Table[T], Drain), Error] {
+    if !valid(s) {
+        return Error(Config("invalid analytics limits, dataset name, or compression"))
+    }
+    let p = planned(encoder)?
+    let Some(width) = p.fixed else {
+        return Error(BoundedCodecUnavailable)
+    }
+    if width > s.row_bytes || width + sample.FRAME > s.batch_bytes {
+        return Error(Config("fixed encoded row does not fit"))
+    }
+    let admitted = table_bytes(s)
+    let mono = host.mono_ns(c)
+    let unix_ms = host.wall_ms(c)
+    let wall: i64 = int.narrow(if unix_ms > 9223372036854775 {
+        9223372036854775807u64
+    } else {
+        unix_ms * 1000
+    })
+    let result = bound bytes admitted {
+        let (tx, rx): (Sender[Message], Receiver[Message]) = channel.new(s.handles * (1 + s.spares) + 1)
+        let mut returns: List[Sender[Bytes]] = list.with_capacity(s.handles)
+        let mut recv: List[Option[Receiver[Bytes]]] = list.with_capacity(s.handles)
+        for _ in 0u64 .. s.handles {
+            let (st, rr): (Sender[Bytes], Receiver[Bytes]) = channel.new(1 + s.spares)
+            list.push(mut returns, take st)
+            list.push(mut recv, Some(take rr))
+        }
+        let visible = latest.new(arc.new(empty_stats()))
+        let drain_side = Drain(plan: take p, name: clone(s.name), seed: s.seed, clock: c, rx: take rx, returns: take returns, latest_stats: latest.handle(visible), file_bytes: s.file_bytes, flush_ms: s.flush_ms, group_rows: s.group_rows, compression: s.compression)
+        let table = Table(cfg: take s, tx: take tx, returns: take recv, clock: c, mono, wall, width, encoder, issued: 0, latest_stats: take visible)
+        (take table, take drain_side)
+    }
+    match result {
+        Ok(take sides) => Ok(take sides),
+        Error(cap) => Error(Capacity(cap)),
+    }
+}
+
+pub fn handle[T: codec](mut t: Table[T]) -> Result[Handle[T], HandleError] {
+    if t.issued == t.cfg.handles {
+        return Error(Exhausted)
+    }
+    let need = handle_bytes(t.cfg)
+    let built = bound bytes need {
+        let mut spare: List[Bytes] = list.with_capacity(t.cfg.spares)
+        for _ in 0u64 .. t.cfg.spares {
+            list.push(mut spare, list.with_capacity(t.cfg.batch_bytes))
+        }
+        let back = option.unwrap(replace(mut t.returns[t.issued], None))
+        Handle(state: HandleState(tx: channel.sender(t.tx), back: take back, index: t.issued, active: list.with_capacity(t.cfg.batch_bytes), spares: take spare, sampler: sample.sampler(t.cfg.slots, t.cfg.budget, t.cfg.window_ms), rng: std.rand.new(t.cfg.seed, t.issued), encoder: t.encoder, key: t.cfg.key, clock: t.clock, mono: t.mono, wall: t.wall, room: t.width + sample.FRAME, flush_us: int.narrow(t.cfg.flush_ms * 1000), started: None, delta: empty_stats(), closed: false))
+    }
+    match built {
+        Ok(Ok(take h)) => {
+            t.issued += 1
+            Ok(take h)
+        },
+        Ok(Error((cap, take state))) => {
+            let HandleState(back: take back, ..) = take state
+            t.returns[t.issued] = Some(take back)
+            Error(Capacity(cap))
+        },
+        Error(cap) => Error(Capacity(cap)),
+    }
+}
+
+pub fn watch[T: codec](t: Table[T]) -> Watch {
+    Watch(latest_stats: latest.handle(t.latest_stats))
+}
+
+fn copy_stats(s: Stats) -> Stats {
+    s
+}
+
+pub fn stats(w: Watch) -> Stats {
+    let a = latest.read(w.latest_stats)
+    copy_stats(a)
+}
+
+pub fn handle_stats[T: codec](h: Handle[T]) -> Stats {
+    h.state.delta
+}
+
+fn lose(mut delta: Stats, n: u64, weight: u64) {
+    delta.lost_rows = int.saturating_add(delta.lost_rows, n)
+    delta.lost_weight = int.saturating_add(delta.lost_weight, weight)
+}
+
+fn thin[T: codec](mut state: HandleState[T]) {
+    let removed = sample.thin(mut state.active, mut state.rng)
+    state.delta.thinned = int.saturating_add(state.delta.thinned, removed.sampled)
+    lose(mut state.delta, removed.lost_rows, removed.lost_weight)
+    if state.sampler.pressure < 31 {
+        state.sampler.pressure += 1
+    }
+}
+
+fn rotate[T: codec](mut state: HandleState[T]) {
+    let popped = list.pop(mut state.spares)
+    let spare: Result[Bytes, ReceiveError] = match popped {
+        Some(take b) => Ok(take b),
+        None => channel.try_receive(state.back),
+    }
+    match spare {
+        Error(Empty) => thin(mut state),
+        Error(Closed) => {
+            let (n, weight) = sample.count(state.active)
+            lose(mut state.delta, n, weight)
+            list.truncate(mut state.active, 0)
+            state.closed = true
+        },
+        Ok(take b) => {
+            let batch = Batch(index: state.index, body: replace(mut state.active, take b), delta: state.delta, terminal: false)
+            match channel.try_send(state.tx, Data(take batch)) {
+                Ok(()) => {
+                    state.delta = empty_stats()
+                    state.started = None
+                    state.sampler.pressure = int.saturating_sub(state.sampler.pressure, 1)
+                },
+                Error(Closed(Data(rejected))) => {
+                    let (n, weight) = sample.count(rejected.body)
+                    lose(mut state.delta, n, weight)
+                    state.closed = true
+                },
+                _ => {
+                    // The queue has one slot for each allocated buffer plus the stop message.
+                    fail("analytics channel buffer count invariant")
+                },
+            }
+        },
+    }
+}
+
+pub fn flush[T: codec](mut h: Handle[T]) {
+    if !h.state.closed && list.len(h.state.active) != 0 {
+        rotate(mut h.state)
+    }
+}
+
+pub fn emit[T: codec](mut h: Handle[T], x: T) {
+    let elapsed = int.saturating_sub(host.mono_ns(h.state.clock), h.state.mono) / 1000
+    let offset: i64 = int.narrow(elapsed)
+    emit_at(mut h, int.saturating_add(h.state.wall, offset), x)
+}
+
+pub fn emit_at[T: codec](mut h: Handle[T], at_us: i64, x: T) {
+    record_row(mut h.state, at_us, x)
+}
+
+fn record_row[T: codec](mut state: HandleState[T], at_us: i64, x: T) {
+    if state.closed {
+        state.delta.seen = int.saturating_add(state.delta.seen, 1)
+        lose(mut state.delta, 1, 1)
+        return
+    }
+    let aged = if let Some(start) = state.started {
+        int.saturating_sub(at_us, start) >= state.flush_us
+    } else {
+        false
+    }
+    if aged || state.room > list.capacity(state.active) - list.len(state.active) {
+        rotate(mut state)
+        if state.closed {
+            state.delta.seen = int.saturating_add(state.delta.seen, 1)
+            lose(mut state.delta, 1, 1)
+            return
+        }
+        while state.room > list.capacity(state.active) - list.len(state.active) {
+            thin(mut state)
+        }
+    }
+    state.delta.seen = int.saturating_add(state.delta.seen, 1)
+    let key = state.key
+    let word = std.rand.next(mut state.rng)
+    let weight = sample.admit(mut state.sampler, key(x), at_us, word)
+    if weight == 0 {
+        return
+    }
+    if list.len(state.active) == 0 {
+        state.started = Some(at_us)
+    }
+    let start = sample.begin(mut state.active, weight, at_us)
+    let _ = std.codec.encode(state.encoder, x, mut state.active)
+    sample.end(mut state.active, start)
+    state.delta.kept = int.saturating_add(state.delta.kept, 1)
+}
+
+pub fn stop[T: codec](take t: Table[T], grace_ms: u64) {
+    let deadline = int.saturating_add(host.mono_ns(t.clock), int.saturating_mul(grace_ms, 1000000))
+    let _ = channel.try_send(t.tx, Stop(deadline))
+}

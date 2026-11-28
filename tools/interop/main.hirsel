@@ -1,0 +1,163 @@
+fn columns() -> List[analytics.parquet.Column] {
+    let descriptors =[
+        analytics.parquet.Column(name: "event_us", kind: Micros, nullable: false),
+        analytics.parquet.Column(name: "event_alt", kind: Micros, nullable: true),
+        analytics.parquet.Column(name: "u", kind: Uint, nullable: false),
+        analytics.parquet.Column(name: "u_alt", kind: Uint, nullable: true),
+        analytics.parquet.Column(name: "i", kind: Int, nullable: false),
+        analytics.parquet.Column(name: "i_alt", kind: Int, nullable: true),
+        analytics.parquet.Column(name: "x", kind: Double, nullable: false),
+        analytics.parquet.Column(name: "x_alt", kind: Double, nullable: true),
+        analytics.parquet.Column(name: "truth", kind: Bool, nullable: false),
+        analytics.parquet.Column(name: "truth_alt", kind: Bool, nullable: true),
+        analytics.parquet.Column(name: "label", kind: Text, nullable: false),
+        analytics.parquet.Column(name: "label_alt", kind: Text, nullable: true),
+        analytics.parquet.Column(name: "blob", kind: Blob, nullable: false),
+        analytics.parquet.Column(name: "blob_alt", kind: Blob, nullable: true),
+        analytics.parquet.Column(name: "all_null", kind: Int, nullable: true),
+    ]
+    let mut out: List[analytics.parquet.Column] = list.with_capacity(15)
+    for i in 0u64 .. 15 {
+        list.push(mut out, clone(descriptors[i]))
+    }
+    take out
+}
+
+fn make(c: analytics.parquet.Compression) -> Bytes {
+    let mut w = result.unwrap(analytics.parquet.writer(columns(), c, 65))
+    analytics.parquet.note(mut w, "analytics.fixture", "flat")
+    for j in 0u64 .. 130 {
+        let k: i64 = int.narrow(j)
+        let present = j % 2 == 0
+        let unix_us = k - 100
+        let id = 0xffffffffffffffffu64 - j
+        let number: f64 = float.from_int(k)
+        let x: f64 = match j {
+            0 => float.from_bits64(0x8000000000000000),
+            1 => 0.0,
+            2 => float.from_bits64(0x7ff0000000000000),
+            3 => float.from_bits64(0xfff0000000000000),
+            4 => float.from_bits64(0x7ff8000000000000),
+            _ => if j >= 65 {
+                0.0
+            } else {
+                number * 0.5
+            },
+        }
+        let truth = j % 3 == 0
+        let label = if j % 3 == 0 {
+            ""
+        } else {
+            "海"
+        }
+        let mut blob: Bytes = list.with_capacity(18000)
+        list.fill(mut blob, 18000, int.narrow(j))
+        analytics.parquet.push_i64(mut w, unix_us)
+        if present {
+            analytics.parquet.push_i64(mut w, unix_us)
+        } else {
+            analytics.parquet.push_null(mut w)
+        }
+        analytics.parquet.push_u64(mut w, id)
+        if present {
+            analytics.parquet.push_u64(mut w, id)
+        } else {
+            analytics.parquet.push_null(mut w)
+        }
+        analytics.parquet.push_i64(mut w, k)
+        if present {
+            analytics.parquet.push_i64(mut w, k)
+        } else {
+            analytics.parquet.push_null(mut w)
+        }
+        analytics.parquet.push_f64(mut w, x)
+        if present {
+            analytics.parquet.push_f64(mut w, x)
+        } else {
+            analytics.parquet.push_null(mut w)
+        }
+        analytics.parquet.push_bool(mut w, truth)
+        if present {
+            analytics.parquet.push_bool(mut w, truth)
+        } else {
+            analytics.parquet.push_null(mut w)
+        }
+        analytics.parquet.push_bytes(mut w, string.as_bytes(label))
+        if present {
+            analytics.parquet.push_bytes(mut w, string.as_bytes(label))
+        } else {
+            analytics.parquet.push_null(mut w)
+        }
+        analytics.parquet.push_bytes(mut w, blob)
+        if present {
+            analytics.parquet.push_bytes(mut w, b"\x00\xff")
+        } else {
+            analytics.parquet.push_null(mut w)
+        }
+        analytics.parquet.push_null(mut w)
+    }
+    analytics.parquet.finish(take w)
+}
+
+type Fixed: codec {
+    tiny: i8,
+    narrow: i16,
+    small: i32,
+    signed: i64,
+    byte: u8,
+    count: u16,
+    code: u32,
+    large: u64,
+    ratio: f32,
+    value: f64,
+    flag: bool,
+    when: analytics.Micros,
+    optional: Option[u32],
+}
+
+fn fixed_capture(d: Dir) -> Result[(), Exit] waits {
+    let (c, _) = provide.clock(0, 0)
+    let mut cfg = analytics.spec("typed", 15, fn(e: Fixed) -> u64 {
+        e.large
+    })
+    cfg.handles = 1
+    cfg.compression = Uncompressed
+    let (take owner, take writer) = result.unwrap(analytics.new(take cfg, c, std.codec.of()))
+    let mut table = take owner
+    {
+        let mut producer = result.unwrap(analytics.handle(mut table))
+        for i in 0u64 .. 3 {
+            let k: i64 = int.narrow(i)
+            let f: f64 = float.from_int(k)
+            let row = Fixed(tiny: int.narrow(-7 + k), narrow: -32760, small: -200001, signed: -9000000000, byte: 255, count: 65000, code: 4000000000, large: 0xffffffffffffffff - i, ratio: float.narrow(0.25 + f), value: f * 0.5, flag: i % 2 == 0, when: analytics.Micros(unix_micros: -1 - k), optional: if i == 1 {
+                None
+            } else {
+                Some(int.narrow(i))
+            })
+            let _ = bound bytes 0 {
+                analytics.emit_at(mut producer, -100 + k, row)
+            }
+        }
+    }
+    analytics.stop(take table, 0)
+    let report = analytics.drain(take writer, scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) waits {
+        analytics.sink.to_dir(d, key, take body)
+    })
+    if report.rows == 3 && report.files == 1 {
+        Ok(())
+    } else {
+        Error(Exit(status: 1))
+    }
+}
+
+pub fn main(d: Dir) -> Result[(), Exit] waits {
+    let raw = make(Uncompressed)
+    let packed = make(Zstd(3))
+    if let Error(_) = std.file.replace(d, "plain.parquet", raw) {
+        return Error(Exit(status: 1))
+    }
+    if let Error(_) = std.file.replace(d, "zstd.parquet", packed) {
+        return Error(Exit(status: 1))
+    }
+    fixed_capture(d)
+}

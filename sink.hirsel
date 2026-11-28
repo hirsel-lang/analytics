@@ -1,0 +1,154 @@
+const RANGE_BYTES: u64 = 65536
+
+fn outcome(e: std.object.Error) -> analytics.Put {
+    match e {
+        Retriable(_) => Retry,
+        Uncertain(_) => Retry,
+        _ => Fatal,
+    }
+}
+
+fn same_object(mut client: std.object.Client, key: String, body: Bytes, deadline: u64) -> analytics.Put waits {
+    let opening = std.object.opener(client)
+    let before = match std.object.stat(opening, key, deadline) {
+        Ok(take meta) => take meta,
+        Error(e) => return outcome(e),
+    }
+    let size = list.len(body)
+    if before.size != size {
+        return Fatal
+    }
+    let mut expected = std.sha256.start()
+    std.sha256.add(mut expected, body, 0, size)
+    let mut actual = std.sha256.start()
+    let mut from = 0u64
+    let mut scratch: Bytes = list.with_capacity(RANGE_BYTES)
+    while from < size {
+        let to = from + if size - from < RANGE_BYTES {
+            size - from
+        } else {
+            RANGE_BYTES
+        }
+        let (result, take block) = std.object.fetch_range(mut client, key, from, to, take scratch, deadline)
+        scratch = take block
+        match result {
+            Ok(meta) => {
+                if meta.etag != before.etag || list.len(scratch) != to - from {
+                    return Fatal
+                }
+            },
+            Error(e) => return outcome(e),
+        }
+        std.sha256.add(mut actual, scratch, 0, list.len(scratch))
+        list.truncate(mut scratch, 0)
+        from = to
+    }
+    if std.sha256.finish(expected) == std.sha256.finish(actual) {
+        Stored
+    } else {
+        Fatal
+    }
+}
+
+pub fn to_object(mut client: std.object.Client, key: String, take body: Bytes, timeout_ms: u64) -> (analytics.Put, Bytes) waits {
+    let deadline = std.object.deadline_after_ms(client, timeout_ms)
+    let (result, take returned) = std.object.store_no_clobber(mut client, key, take body, deadline)
+    let status: analytics.Put = match result {
+        Ok(Created(_)) => Stored,
+        Ok(Exists) => same_object(mut client, key, returned, deadline),
+        Error(e) => outcome(e),
+    }
+    (status, take returned)
+}
+
+fn subdirectory(d: Dir, name: String) -> Result[Dir, IoError] waits {
+    match std.dir.create_dir(d, name) {
+        Ok(()) => (),
+        Error(Exists) => (),
+        Error(err) => return Error(err),
+    }
+    let child = std.dir.narrow(d, name)?
+    host.sync_dir(d)?
+    Ok(child)
+}
+
+fn hex_byte(c: u8) -> bool {
+    int.is_ascii_digit(c) || c >= b'a' && c <= b'f'
+}
+
+fn canonical(name: String, day: String, hour: String, basename: String) -> bool {
+    let dataset = string.as_bytes(name)
+    if list.len(dataset) == 0 || list.len(dataset) > 128 {
+        return false
+    }
+    for c in dataset {
+        if !(c >= b'a' && c <= b'z' || int.is_ascii_digit(c) || c == b'_') {
+            return false
+        }
+    }
+    let d = string.as_bytes(day)
+    let h = string.as_bytes(hour)
+    let f = string.as_bytes(basename)
+    if list.len(d) != 13 || list.slice(d, 0, 3) != b"dt=" || list.len(h) != 7 || list.slice(h, 0, 5) != b"hour=" || list.len(f) != 41 || list.slice(f, 33, 41) != b".parquet" {
+        return false
+    }
+    for i in 3u64 .. 13 {
+        if i == 7 || i == 10 {
+            if d[i] != b'-' {
+                return false
+            }
+        } else if !int.is_ascii_digit(d[i]) {
+            return false
+        }
+    }
+    if !int.is_ascii_digit(h[5]) || !int.is_ascii_digit(h[6]) || h[5] > b'2' || h[5] == b'2' && h[6] > b'3' {
+        return false
+    }
+    for i in 0u64 .. 33 {
+        if i == 16 {
+            if f[i] != b'-' {
+                return false
+            }
+        } else if !hex_byte(f[i]) {
+            return false
+        }
+    }
+    true
+}
+
+fn write_file(d: Dir, key: String, body: Bytes) -> analytics.Put waits {
+    let Some((name, a)) = std.string.next_split(key, 0, "/") else {
+        return Fatal
+    }
+    let Some((day, b)) = std.string.next_split(key, a, "/") else {
+        return Fatal
+    }
+    let Some((hour, c)) = std.string.next_split(key, b, "/") else {
+        return Fatal
+    }
+    let Some((basename, end)) = std.string.next_split(key, c, "/") else {
+        return Fatal
+    }
+    if end != string.byte_len(key) + 1 || !canonical(name, day, hour, basename) {
+        return Fatal
+    }
+    let Ok(dataset) = subdirectory(d, name) else {
+        return Fatal
+    }
+    let Ok(date) = subdirectory(dataset, day) else {
+        return Fatal
+    }
+    let Ok(directory) = subdirectory(date, hour) else {
+        return Fatal
+    }
+    match std.file.replace(directory, basename, body) {
+        Ok(()) => Stored,
+        Error(Unsynced(_)) => Retry,
+        Error(_) => Fatal,
+    }
+}
+
+pub fn to_dir(d: Dir, key: String, take body: Bytes) -> (analytics.Put, Bytes) waits {
+    let status = write_file(d, key, body)
+    (status, take body)
+}

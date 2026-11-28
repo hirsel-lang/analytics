@@ -1,0 +1,55 @@
+type Row: codec {
+    value: u64
+}
+
+const ROWS: u64 = 262144
+
+fn measure(c: Clock, stamped: bool) -> u64 {
+    let mut cfg = analytics.spec("bench", 12, fn(r: Row) -> u64 {
+        r.value
+    })
+    cfg.handles = 1
+    cfg.batch_bytes = 8388608
+    cfg.slots = 1
+    let (take t, take d) = result.unwrap(analytics.new(take cfg, c, std.codec.of()))
+    let mut table = take t
+    let mut producer = result.unwrap(analytics.handle(mut table))
+    let begin = host.mono_ns(c)
+    if stamped {
+        for i in 0u64 .. ROWS {
+            analytics.emit(mut producer, Row(value: i))
+        }
+    } else {
+        for i in 0u64 .. ROWS {
+            analytics.emit_at(mut producer, 0, Row(value: i))
+        }
+    }
+    let elapsed = host.mono_ns(c) - begin
+    if analytics.handle_stats(producer).kept != ROWS {
+        fail("measurement must retain every row in the first buffer")
+    }
+    analytics.stop(take table, 0)
+    elapsed
+}
+
+pub fn main(c: Clock, out: Stdout) -> Result[(), Exit] waits {
+    let _ = measure(c, false)
+    let _ = measure(c, true)
+    for pair in 0u64 .. 60 {
+        let (stamped, explicit) = if pair % 2 == 0 {
+            (measure(c, true), measure(c, false))
+        } else {
+            let k = measure(c, false)
+            (measure(c, true), k)
+        }
+        let mut line = string.new()
+        string.push_u64(mut line, stamped)
+        string.push_char(mut line, ' ')
+        string.push_u64(mut line, explicit)
+        string.push_char(mut line, '\n')
+        if let Error(_) = stdout.write(out, line) {
+            return Error(Exit(status: 1))
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,122 @@
+@test
+pub fn dir_sink_replaces_complete_file(d: Dir) -> Result[(), String] waits {
+    let key = "requests/dt=1969-12-31/hour=23/000000000000002a-0000000000000000.parquet"
+    let (first, _) = sink.to_dir(d, key, b"first")
+    let (second, _) = sink.to_dir(d, key, b"complete replacement")
+    if let (Stored, Stored) = (first, second) {
+        let actual = result.unwrap(std.file.read(d, key))
+        if actual != b"complete replacement" {
+            return Error("replacement did not contain the complete new body")
+        }
+        let leaf = result.unwrap(std.dir.narrow(d, "requests/dt=1969-12-31/hour=23"))
+        if list.len(result.unwrap(std.dir.list(leaf, None))) != 1 {
+            return Error("temporary publication file escaped")
+        }
+        Ok(())
+    } else {
+        Error("directory publication refused")
+    }
+}
+
+fn drive_time(take world0: std.sim.world.World) waits {
+    let mut world = take world0
+    std.sim.world.run(mut world)
+}
+
+fn signing_root() -> Secret {
+    result.unwrap(secret.seal(b"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "kdf"))
+}
+
+fn sim_config() -> std.sim.s3.Config {
+    let address = Addr(ip: V4(2130706433), port: 8080)
+    let mut network = std.sim.net.new(std.sim.net.defaults())
+    let mut ips: List[Ip] = list.with_capacity(1)
+    list.push(mut ips, address.ip)
+    std.sim.net.resolve_as(mut network, "bucket.s3.test", take ips)
+    let raw: Inline[u8, 32] =[219, 184, 147, 172, 192, 16, 150, 73, 24, 241, 253, 67, 58, 221, 135, 199, 14, 139, 13, 182, 190, 48, 193, 251, 234, 254, 250, 94, 198, 186, 131, 120]
+    let mut proof: Bytes = list.with_capacity(32)
+    for i in 0u64 .. 32 {
+        list.push(mut proof, raw[i])
+    }
+    let signing_key = result.unwrap(secret.seal(take proof, "verify"))
+    let mut faults: List[std.sim.s3.Fault] = list.with_capacity(2)
+    list.push(mut faults, ResetAfterBody)
+    list.push(mut faults, Clean)
+    std.sim.s3.Config(address, cut: None, network: take network, after_resolve: None, credential: "AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request", signing_key: take signing_key, faults: take faults, holds: list.new(), exists_status: 412, fragment_bytes: 4096, max_body: 262144)
+}
+
+fn object_plan() -> std.sim.world.Plan {
+    let mut words: List[u64] = list.with_capacity(128)
+    list.push(mut words, 0)
+    list.push(mut words, 7)
+    for _ in 0u64 .. 63 {
+        list.push(mut words, 0xffffffffffffffff)
+        list.push(mut words, 7)
+    }
+    let mut streams: List[List[u64]] = list.with_capacity(1)
+    list.push(mut streams, take words)
+    std.sim.world.plan_from(std.sim.world.Script(tail_seed: 7, streams: take streams), 0)
+}
+
+fn store_check(endpoint: std.sim.s3.Endpoint, tasks: Tasks, c: Clock) -> Result[(), String] waits {
+    let bucket = std.object.Bucket(endpoint: "http://s3.test:8080", aws_region: "us-east-1", bucket: "bucket", prefix: "", style: Virtual)
+    let credentials = std.cred.from_secret("AKIAIOSFODNN7EXAMPLE", signing_root(), "")
+    let lanes = std.object.LaneConfig(requested_lanes: 1, lane_bytes: 1048576)
+    let Ok(take opened) = std.object.start_simulated(endpoint, tasks, take bucket, take credentials, c, provide.random(7), lanes, 30000000000) else {
+        return Error("could not start simulated object client")
+    }
+    let mut client = take opened
+    let key = "requests/dt=2013-05-24/hour=00/0000000000000007-0000000000000000.parquet"
+    let mut payload: Bytes = list.with_capacity(70000)
+    list.fill(mut payload, 70000, 41)
+    let (first, take saved) = sink.to_object(mut client, key, take payload, 30000)
+    if let Fatal = first {
+        return Error("the lost first PUT acknowledgment cannot make a valid body fatal")
+    }
+    let (again, take same) = sink.to_object(mut client, key, take saved, 30000)
+    let Stored = again else {
+        return Error("matching existing bytes after retry must acknowledge")
+    }
+    let mut conflicting = take same
+    conflicting[69999] = 42
+    let (mismatch, _) = sink.to_object(mut client, key, take conflicting, 30000)
+    let Fatal = mismatch else {
+        return Error("same length conflicting object must refuse")
+    }
+    let (actual, returned) = std.object.fetch(mut client, key, list.with_capacity(70000), 30000000000)
+    if let Ok(_) = actual {
+        if list.len(returned) == 70000 && returned[69999] == 41 {
+            return Ok(())
+        }
+    }
+    Error("conditional PUT changed the original object")
+}
+
+@test
+pub fn object_sink_reconciles_uncertain_put_by_digest(tasks: Tasks) -> Result[(), String] waits {
+    let (take world, c) = std.sim.world.new(7, 0, 1369353600000)
+    let driver = task.spawn(tasks, bytes 65536, take world, drive_time)
+    let (endpoint, take server) = std.sim.s3.start_service(tasks, sim_config(), object_plan(), c, 262144, 16777216)
+    let checked = store_check(endpoint, tasks, c)
+    let report = result.unwrap(task.join(take server))
+    result.unwrap(task.join(take driver))
+    if let Error(message) = checked {
+        let mut detail: String = clone(message)
+        string.push(mut detail, " requests=")
+        string.push_u64(mut detail, list.len(report.requests))
+        for r in report.requests {
+            string.push(mut detail, " method=")
+            string.push(mut detail, r.method)
+            string.push(mut detail, " status=")
+            string.push_u64(mut detail, int.widen(r.status))
+        }
+        return Error(take detail)
+    }
+    if list.len(report.requests) < 2 || report.requests[0].method != "PUT" || report.requests[1].method != "HEAD" {
+        return Error("the reset must force std.object to reconcile the first PUT")
+    }
+    if map.len(report.objects) != 1 || report.writes != 1 {
+        return Error("retry must reconcile exactly one applied object write")
+    }
+    Ok(())
+}

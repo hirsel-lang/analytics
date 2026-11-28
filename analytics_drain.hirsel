@@ -1,0 +1,210 @@
+type FileState {
+    writer: parquet.Writer,
+    hour: i64,
+    deadline: u64,
+    row_charge: u64,
+    weight: u64,
+}
+
+type Progress {
+    current: Option[FileState],
+    totals: Stats,
+    footer_watermark: Stats,
+    seq: u64,
+    stop_at: u64,
+}
+
+fn merge(mut dst: Stats, src: Stats) {
+    dst.seen = int.saturating_add(dst.seen, src.seen)
+    dst.kept = int.saturating_add(dst.kept, src.kept)
+    dst.thinned = int.saturating_add(dst.thinned, src.thinned)
+    dst.oversize = int.saturating_add(dst.oversize, src.oversize)
+    lose(mut dst, src.lost_rows, src.lost_weight)
+}
+
+fn file_note(mut w: parquet.Writer, take name: String, value: u64) {
+    let mut text = string.new()
+    string.push_u64(mut text, value)
+    parquet.note(mut w, take name, take text)
+}
+
+fn floor_hour(at: i64) -> i64 {
+    at / 3600000000 - if at % 3600000000 < 0 {
+        1
+    } else {
+        0
+    }
+}
+
+fn hour_name(name: String, hour: i64, seed: u64, seq: u64) -> Option[String] {
+    let instant = std.time.from_unix(hour * 3600, 0)?
+    let civil = std.time.civil(instant, 0)?
+    let date = std.time.date_of(civil)
+    let mut key: String = clone(name)
+    string.push(mut key, "/dt=")
+    std.string.push_uint(mut key, int.widen(std.time.year(date)), 10, 4, '0')
+    string.push_char(mut key, '-')
+    std.string.push_uint(mut key, int.widen(std.time.month(date)), 10, 2, '0')
+    string.push_char(mut key, '-')
+    std.string.push_uint(mut key, int.widen(std.time.day(date)), 10, 2, '0')
+    string.push(mut key, "/hour=")
+    std.string.push_uint(mut key, int.widen(std.time.hour(civil)), 10, 2, '0')
+    string.push_char(mut key, '/')
+    std.hex.push_u64(mut key, seed)
+    string.push_char(mut key, '-')
+    std.hex.push_u64(mut key, seq)
+    string.push(mut key, ".parquet")
+    Some(take key)
+}
+
+fn min_time(a: u64, b: u64) -> u64 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+fn delivery(take bytes0: Bytes, key: String, clock: Clock, deadline: u64, mut totals: Stats, put: scoped fn(String, take Bytes) -> (Put, Bytes) waits) -> bool waits {
+    let mut body = take bytes0
+    let mut backoff = 100000000u64
+    loop {
+        let (status, take returned) = put(key, take body)
+        match status {
+            Stored => return true,
+            Fatal => return false,
+            Retry => {
+                let now = host.mono_ns(clock)
+                if now >= deadline {
+                    return false
+                }
+                let pause = min_time(backoff, deadline - now)
+                std.clock.sleep_ns(clock, pause)
+                if host.mono_ns(clock) >= deadline {
+                    return false
+                }
+                totals.put_retries = int.saturating_add(totals.put_retries, 1)
+                backoff = min_time(5000000000, backoff * 2)
+                body = take returned
+            },
+        }
+    }
+}
+
+fn publish_file(d: Drain, mut state: Progress, put: scoped fn(String, take Bytes) -> (Put, Bytes) waits) waits {
+    let Some(take file) = replace(mut state.current, None) else {
+        return
+    }
+    let FileState(writer: take pending, hour, deadline: _, row_charge: _, weight) = take file
+    let mut w = take pending
+    let count = parquet.rows(w)
+    let index = state.seq
+    state.seq = int.saturating_add(state.seq, 1)
+    let Some(key) = hour_name(d.name, hour, d.seed, index) else {
+        lose(mut state.totals, count, weight)
+        return
+    }
+    let before = state.footer_watermark
+    let snapshot = state.totals
+    file_note(mut w, "analytics.schema", d.plan.fingerprint)
+    file_note(mut w, "analytics.rows", count)
+    file_note(mut w, "analytics.weight", weight)
+    file_note(mut w, "analytics.seen", state.totals.seen - before.seen)
+    file_note(mut w, "analytics.kept", state.totals.kept - before.kept)
+    file_note(mut w, "analytics.oversize", state.totals.oversize - before.oversize)
+    file_note(mut w, "analytics.thinned", state.totals.thinned - before.thinned)
+    file_note(mut w, "analytics.lost_rows", state.totals.lost_rows - before.lost_rows)
+    file_note(mut w, "analytics.lost_weight", state.totals.lost_weight - before.lost_weight)
+    let body = parquet.finish(take w)
+    let n = list.len(body)
+    let deadline = min_time(state.stop_at, int.saturating_add(host.mono_ns(d.clock), d.flush_ms * 1000000))
+    if n <= d.file_bytes && index != 0xffffffffffffffff && delivery(take body, key, d.clock, deadline, mut state.totals, put) {
+        state.footer_watermark = snapshot
+        state.totals.rows = int.saturating_add(state.totals.rows, count)
+        state.totals.size_bytes = int.saturating_add(state.totals.size_bytes, n)
+        state.totals.files = int.saturating_add(state.totals.files, 1)
+    } else {
+        state.totals.put_failures = int.saturating_add(state.totals.put_failures, 1)
+        lose(mut state.totals, count, weight)
+    }
+}
+
+// One header and one statistics entry per column and group, plus the schema,
+// notes, and worst-case PLAIN values and definition levels.
+fn file_upper(columns: u64, group_rows: u64, count: u64, row_charge: u64) -> u64 {
+    let groups = (count + group_rows - 1) / group_rows
+    1024 + columns * 96 + groups * columns * 384 + row_charge
+}
+
+fn consume(d: Drain, mut state: Progress, batch: Batch, put: scoped fn(String, take Bytes) -> (Put, Bytes) waits) waits {
+    let mut at = 0u64
+    merge(mut state.totals, batch.delta)
+    let columns = list.len(d.plan.columns)
+    while let Some(frame) = sample.frame(batch.body, at) {
+        at = frame.hi
+        let hour = floor_hour(frame.time_us)
+        let frame_charge = (frame.hi - frame.lo) * 2 + columns * 10
+        let cut = if let Some(file) = state.current {
+            file.hour != hour || file_upper(columns, d.group_rows, parquet.rows(file.writer) + 1, file.row_charge + frame_charge) > d.file_bytes
+        } else {
+            false
+        }
+        if cut {
+            publish_file(d, mut state, put)
+        }
+        let mut file = match replace(mut state.current, None) {
+            Some(take current) => take current,
+            None => FileState(
+                writer: result.unwrap(parquet.writer(clone(d.plan.columns), d.compression, d.group_rows)),
+                hour,
+                deadline: int.saturating_add(host.mono_ns(d.clock), d.flush_ms * 1000000),
+                row_charge: 0,
+                weight: 0,
+            ),
+        }
+        result.unwrap(plan.shred(d.plan, frame.time_us, frame.weight, list.slice(batch.body, frame.lo, frame.hi), mut file.writer))
+        file.row_charge += frame_charge
+        file.weight = int.saturating_add(file.weight, int.widen(frame.weight))
+        state.current = Some(take file)
+    }
+}
+
+pub fn drain(take d: Drain, put: scoped fn(String, take Bytes) -> (Put, Bytes) waits) -> Stats waits {
+    let mut state = Progress(current: None, totals: empty_stats(), footer_watermark: empty_stats(), seq: 0, stop_at: 0xffffffffffffffff)
+    loop {
+        let expires = if let Some(file) = state.current {
+            file.deadline
+        } else {
+            state.stop_at
+        }
+        let until = min_time(expires, state.stop_at)
+        match channel.receive_until(d.rx, At(d.clock, until)) {
+            Ok(Data(take batch)) => {
+                consume(d, mut state, batch, put)
+                let Batch(index, body: take used, delta: _, terminal) = take batch
+                if !terminal {
+                    let mut cleared = take used
+                    list.truncate(mut cleared, 0)
+                    let _ = channel.try_send(d.returns[index], take cleared)
+                }
+            },
+            Ok(Stop(deadline)) => {
+                state.stop_at = deadline
+            },
+            Error(Empty) => {
+                if host.mono_ns(d.clock) >= state.stop_at {
+                    break
+                }
+                publish_file(d, mut state, put)
+            },
+            Error(Closed) => break,
+        }
+        latest.publish(d.latest_stats, arc.new(state.totals))
+        if host.mono_ns(d.clock) >= state.stop_at {
+            break
+        }
+    }
+    publish_file(d, mut state, put)
+    latest.publish(d.latest_stats, arc.new(state.totals))
+    state.totals
+}

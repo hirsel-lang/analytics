@@ -1,0 +1,346 @@
+const PAGE_BYTES: u64 = 1048576
+
+const DICT_ENTRIES: u64 = 65536
+
+const SIGN: u64 = 0x8000000000000000
+
+fn le(mut out: Bytes, value: u64, width: u64) {
+    let mut v = value
+    for _ in 0u64 .. width {
+        list.push(mut out, int.truncate(v))
+        v >>= 8
+    }
+}
+
+fn value_size(kind: Kind, v: Value) -> u64 {
+    match v {
+        Null => 0,
+        Bits(_) => if kind == Bool {
+            1
+        } else {
+            8
+        },
+        Binary(b) => list.len(b) + 4,
+    }
+}
+
+fn scalar(mut out: Bytes, v: Value, width: u64, length: bool) {
+    match v {
+        Null => (),
+        Bits(n) => le(mut out, n, width),
+        Binary(b) => {
+            if length {
+                le(mut out, list.len(b), 4)
+            }
+            list.append(mut out, b)
+        },
+    }
+}
+
+// One packed run, padded only at the end. An all-equal stream takes one RLE run.
+fn hybrid(mut out: Bytes, xs: List[u32], width: u32) {
+    let count = list.len(xs)
+    if count == 0 {
+        return
+    }
+    let first = xs[0]
+    let mut same = true
+    for x in xs {
+        if x != first {
+            same = false
+            break
+        }
+    }
+    if same {
+        varint(mut out, count << 1)
+        le(mut out, int.widen(first), int.widen((width + 7) / 8))
+        return
+    }
+    let groups = (count + 7) / 8
+    varint(mut out, (groups << 1) | 1)
+    let mut bits = 0u64
+    let mut used = 0u32
+    for i in 0u64 .. groups * 8 {
+        let x: u64 = if i < count {
+            int.widen(xs[i])
+        } else {
+            0
+        }
+        bits |= x << int.widen(used)
+        used += width
+        while used >= 8 {
+            list.push(mut out, int.truncate(bits))
+            used -= 8
+            bits >>= 8
+        }
+    }
+}
+
+fn levels(mut out: Bytes, values: List[Value]) {
+    let count = list.len(values)
+    let mut presence: List[u32] = list.with_capacity(count)
+    for v in values {
+        list.push(mut presence, if v == Null {
+            0
+        } else {
+            1
+        })
+    }
+    let offset = list.len(out)
+    le(mut out, 0, 4)
+    hybrid(mut out, presence, 1)
+    let mut n = list.len(out) - offset - 4
+    for i in offset .. offset + 4 {
+        out[i] = int.truncate(n)
+        n >>= 8
+    }
+}
+
+fn booleans(mut out: Bytes, values: List[Value]) {
+    let mut bits = 0u8
+    let mut used = 0u32
+    for v in values {
+        if let Bits(n) = v {
+            let bit: u8 = int.narrow(n)
+            bits |= bit << int.narrow(used)
+            used += 1
+            if used == 8 {
+                list.push(mut out, bits)
+                bits = 0
+                used = 0
+            }
+        }
+    }
+    if used != 0 {
+        list.push(mut out, bits)
+    }
+}
+
+type Dictionary {
+    values: List[u64],
+    ids: List[u32],
+    size_bytes: u64,
+    width: u32,
+}
+
+fn dictionary(values: List[Value], kind: Kind) -> Option[Dictionary] {
+    if kind != Int && kind != Uint && kind != Micros && kind != Text && kind != Blob {
+        return None
+    }
+    let mut binaries: Map[Bytes, u32] = map.new()
+    let mut integers: Map[u64, u32] = map.new()
+    let mut indices: List[u64] = list.new()
+    let mut ids: List[u32] = list.with_capacity(list.len(values))
+    let mut n = 0u64
+    let mut plain = 0u64
+    let mut dict_bytes = 0u64
+    for v in values {
+        let existing: Option[u32] = match v {
+            Null => None,
+            Bits(x) => option.copied(map.get(integers, x)),
+            Binary(b) => option.copied(map.get(binaries, b)),
+        }
+        if v == Null {
+            list.push(mut ids, 0)
+        } else {
+            let size = value_size(kind, v)
+            plain += size
+            if let Some(id) = existing {
+                list.push(mut ids, id)
+            } else {
+                let count = list.len(indices)
+                if count == DICT_ENTRIES || size > PAGE_BYTES - dict_bytes {
+                    return None
+                }
+                let id: u32 = int.narrow(count)
+                match v {
+                    Bits(x) => {
+                        let _ = map.insert(mut integers, x, id)
+                    },
+                    Binary(b) => {
+                        let _ = map.insert(mut binaries, clone(b), id)
+                    },
+                    Null => (),
+                }
+                list.push(mut indices, n)
+                list.push(mut ids, id)
+                dict_bytes += size
+            }
+        }
+        n += 1
+    }
+    let count = list.len(indices)
+    if count == 0 {
+        return None
+    }
+    let width = if count == 1 {
+        1u32
+    } else {
+        option.unwrap(int.ilog2(count - 1)) + 1
+    }
+    let packed = ((n + 7) / 8) * int.widen(width)
+    if dict_bytes + packed + 32 >= plain {
+        return None
+    }
+    Some(Dictionary(values: take indices, ids: take ids, size_bytes: dict_bytes, width))
+}
+
+fn write_page(mut out: Bytes, take payload: Bytes, count: u64, is_dictionary: bool, encoding: u64, compression: Compression) -> u64 {
+    let plain = list.len(payload)
+    let stored = match compression {
+        Uncompressed => take payload,
+        Zstd(level) => std.zstd.encode(payload, level),
+    }
+    let before = list.len(out)
+    page_header(mut out, plain, list.len(stored), count, is_dictionary, encoding)
+    let header = list.len(out) - before
+    list.append(mut out, stored)
+    header + plain
+}
+
+fn data_payload(column: Column, values: List[Value], d: Option[Dictionary], lo: u64, hi: u64) -> Bytes {
+    let page = list.slice(values, lo, hi)
+    let mut out: Bytes = list.new()
+    if column.nullable {
+        levels(mut out, page)
+    }
+    if let Some(dict) = d {
+        let mut ids: List[u32] = list.with_capacity(hi - lo)
+        for i in lo .. hi {
+            if values[i] != Null {
+                list.push(mut ids, dict.ids[i])
+            }
+        }
+        list.push(mut out, int.narrow(dict.width))
+        hybrid(mut out, ids, dict.width)
+    } else if column.kind == Bool {
+        booleans(mut out, page)
+    } else {
+        for v in page {
+            scalar(mut out, v, 8, true)
+        }
+    }
+    take out
+}
+
+fn ordered_bits(kind: Kind, n: u64) -> u64 {
+    match kind {
+        Int => n ^ SIGN,
+        Micros => n ^ SIGN,
+        Double => if n & SIGN != 0 {
+            n ^ 0xffffffffffffffff
+        } else {
+            n ^ SIGN
+        },
+        _ => n,
+    }
+}
+
+fn less(kind: Kind, a: Value, b: Value) -> bool {
+    if let Bits(x) = a {
+        if let Bits(y) = b {
+            return ordered_bits(kind, x) < ordered_bits(kind, y)
+        }
+    }
+    if let Binary(x) = a {
+        if let Binary(y) = b {
+            return x < y
+        }
+    }
+    false
+}
+
+fn unordered(kind: Kind, v: Value) -> bool {
+    if kind == Double {
+        if let Bits(n) = v {
+            return n & 0x7fffffffffffffff > 0x7ff0000000000000
+        }
+    }
+    false
+}
+
+fn bound_value(kind: Kind, v: Value, minimum: bool) -> Bytes {
+    let mut out: Bytes = list.new()
+    if kind == Double {
+        if let Bits(n) = v {
+            if n & 0x7fffffffffffffff == 0 {
+                le(mut out, if minimum {
+                    SIGN
+                } else {
+                    0
+                }, 8)
+                return take out
+            }
+        }
+    }
+    scalar(mut out, v, if kind == Bool {
+        1
+    } else {
+        8
+    }, false)
+    take out
+}
+
+fn extrema(kind: Kind, values: List[Value]) -> (u64, Option[Bytes], Option[Bytes]) {
+    let mut nulls = 0u64
+    let mut i = 0u64
+    let mut lo = 0u64
+    let mut hi = 0u64
+    let mut found = false
+    for v in values {
+        if v == Null {
+            nulls += 1
+        } else if !unordered(kind, v) {
+            if !found || less(kind, v, values[lo]) {
+                lo = i
+            }
+            if !found || less(kind, values[hi], v) {
+                hi = i
+            }
+            found = true
+        }
+        i += 1
+    }
+    if !found || value_size(kind, values[lo]) > 68 || value_size(kind, values[hi]) > 68 {
+        return (nulls, None, None)
+    }
+    (nulls, Some(bound_value(kind, values[lo], true)), Some(bound_value(kind, values[hi], false)))
+}
+
+fn write_chunk(mut out: Bytes, column: Column, values: List[Value], compression: Compression) -> Chunk {
+    let start = list.len(out)
+    let d = dictionary(values, column.kind)
+    let mut plain_size = 0u64
+    let mut dict_at: Option[u64] = None
+    let mut encoding = 0u64
+    if let Some(dict) = d {
+        let mut size_bytes: Bytes = list.with_capacity(dict.size_bytes)
+        for i in dict.values {
+            scalar(mut size_bytes, values[i], 8, true)
+        }
+        dict_at = Some(start)
+        encoding = 8
+        plain_size += write_page(mut out, take size_bytes, list.len(dict.values), true, 0, compression)
+    }
+    let data_at = list.len(out)
+    let count = list.len(values)
+    let mut lo = 0u64
+    while lo < count {
+        let mut hi = lo
+        let mut size_bytes = 0u64
+        while hi < count {
+            // Account for definition levels and use PLAIN value widths as a safe upper bound.
+            let size = value_size(column.kind, values[hi]) + 1
+            if hi > lo && size_bytes + size > PAGE_BYTES - 32 {
+                break
+            }
+            size_bytes += size
+            hi += 1
+        }
+        let payload = data_payload(column, values, d, lo, hi)
+        plain_size += write_page(mut out, take payload, hi - lo, false, encoding, compression)
+        lo = hi
+    }
+    let (nulls, take min, take max) = extrema(column.kind, values)
+    Chunk(data_at, dict_at, values: count, plain_size, stored_size: list.len(out) - start, nulls, min: take min, max: take max)
+}

@@ -1,0 +1,28 @@
+pkg_v1.Package(
+    name: "hirsel.ai/analytics",
+    version: "1.0.0",
+    charge: ChargeV1,
+    sources: [
+        ("plan.hirsel", "plan"),
+        ("sample.hirsel", "sample"),
+        ("analytics.hirsel", "analytics"),
+        ("analytics_drain.hirsel", "analytics"),
+        ("sink.hirsel", "sink"),
+        ("parquet.hirsel", "parquet"),
+        ("parquet_page.hirsel", "parquet"),
+        ("parquet_thrift.hirsel", "parquet"),
+    ],
+    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    tests: Some(Tests(
+        sources: [
+            ("parquet_laws.hirsel", "parquet"),
+            ("schema_laws.hirsel", "schema_laws"),
+            ("sample_laws.hirsel", "sample"),
+            ("analytics_laws.hirsel", "analytics"),
+            ("sink_laws.hirsel", "sink_laws"),
+        ],
+        limit: 268435456,
+        grants: [Tasks, Dir(".")],
+        runs: [],
+    )),
+)

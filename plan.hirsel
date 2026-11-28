@@ -1,0 +1,174 @@
+pub type Refusal = Unsupported(String) | Reserved(String) | Empty | NotRecord
+
+pub type Plan: send {
+    columns: List[parquet.Column],
+    wire: List[u8],
+    fixed: Option[u64],
+    fingerprint: u64,
+}
+
+fn name_at(b: Bytes, mut at: u64) -> String {
+    let size = std.codec.schema_word(b, at)
+    at += 4
+    let name: Bytes = clone(list.slice(b, at, at + size))
+    at += size
+    result.unwrap(string.from_utf8(take name))
+}
+
+fn micros(s: std.codec.Schema, index: u64) -> bool {
+    let d = std.codec.schema_definition(s, index)
+    if d[0] != 0 || std.codec.schema_word(d, 1) != 1 || d[5] != 0 {
+        return false
+    }
+    let mut at = 6u64
+    let member = name_at(d, mut at)
+    member == "unix_micros" && d[at] == 10
+}
+
+fn shape(s: std.codec.Schema, d: Bytes, at: u64) -> Option[(parquet.Kind, u64, u8)] {
+    let op = d[at]
+    match op {
+        1 => Some((Bool, 1, op)),
+        3 => Some((Uint, 1, op)),
+        4 => Some((Uint, 2, op)),
+        5 => Some((Uint, 4, op)),
+        6 => Some((Uint, 8, op)),
+        7 => Some((Int, 1, op)),
+        8 => Some((Int, 2, op)),
+        9 => Some((Int, 4, op)),
+        10 => Some((Int, 8, op)),
+        11 => Some((Double, 4, op)),
+        12 => Some((Double, 8, op)),
+        13 => Some((Text, 0, op)),
+        14 if d[at + 1] == 3 => Some((Blob, 0, op)),
+        19 if micros(s, std.codec.schema_word(d, at + 1)) => Some((Micros, 8, op)),
+        _ => None,
+    }
+}
+
+pub fn of[T: codec](c: std.codec.Codec[T]) -> Result[Plan, Refusal] {
+    let Ok(s) = std.codec.describe(c) else {
+        return Error(NotRecord)
+    }
+    let root = std.codec.schema_root(s)
+    if list.len(root) == 0 || root[0] != 19 {
+        return Error(NotRecord)
+    }
+    let d = std.codec.schema_definition(s, std.codec.schema_word(root, 1))
+    if d[0] != 0 {
+        return Error(NotRecord)
+    }
+    let count = std.codec.schema_word(d, 1)
+    let mut columns: List[parquet.Column] = list.with_capacity(count + 2)
+    let mut wire: List[u8] = list.with_capacity(count)
+    list.push(mut columns, parquet.Column(name: "_time", kind: Micros, nullable: false))
+    list.push(mut columns, parquet.Column(name: "_sample_interval", kind: Uint, nullable: false))
+    let mut at = 5u64
+    let mut width = 0u64
+    let mut variable = false
+    for _ in 0u64 .. count {
+        let live = d[at] == 0
+        at += 1
+        let name = name_at(d, mut at)
+        let next = std.codec.schema_next(d, at)
+        if live {
+            let reserved = {
+                let raw = string.as_bytes(name)
+                list.len(raw) != 0 && raw[0] == 95
+            }
+            if reserved {
+                return Error(Reserved(take name))
+            }
+            let nullable = d[at] == 16
+            let inner = at + if nullable {
+                1
+            } else {
+                0
+            }
+            let Some((kind, n, op)) = shape(s, d, inner) else {
+                return Error(Unsupported(take name))
+            }
+            if n == 0 {
+                variable = true
+            }
+            width += n + if nullable {
+                4
+            } else {
+                0
+            }
+            list.push(mut columns, parquet.Column(name: take name, kind, nullable))
+            list.push(mut wire, op)
+        }
+        at = next
+    }
+    if list.len(wire) == 0 {
+        return Error(Empty)
+    }
+    let fingerprint = result.unwrap(std.codec.schema_fingerprint(c))
+    Ok(Plan(columns: take columns, wire: take wire, fixed: if variable {
+        None
+    } else {
+        Some(width)
+    }, fingerprint))
+}
+
+type Decoded = Missing | Boolean(bool) | Signed(i64) | Unsigned(u64) | Real(f64) | Octets(Bytes)
+
+fn read_field(p: Plan, index: u64, row: Bytes, mut at: u64) -> Result[Decoded, std.codec.DecodeError] {
+    if p.columns[index + 2].nullable {
+        let tag_at = at
+        let tag = std.codec.take_u32(row, mut at)?
+        if tag == 0 {
+            return Ok(Missing)
+        }
+        if tag != 1 {
+            return Error(Invalid(tag_at))
+        }
+    }
+    match p.wire[index] {
+        1 => Ok(Boolean(std.codec.take_bool(row, mut at)?)),
+        3 => Ok(Unsigned(int.widen(std.codec.take_u8(row, mut at)?))),
+        4 => Ok(Unsigned(int.widen(std.codec.take_u16(row, mut at)?))),
+        5 => Ok(Unsigned(int.widen(std.codec.take_u32(row, mut at)?))),
+        6 => Ok(Unsigned(std.codec.take_u64(row, mut at)?)),
+        7 => Ok(Signed(int.widen(std.codec.take_i8(row, mut at)?))),
+        8 => Ok(Signed(int.widen(std.codec.take_i16(row, mut at)?))),
+        9 => Ok(Signed(int.widen(std.codec.take_i32(row, mut at)?))),
+        10 => Ok(Signed(std.codec.take_i64(row, mut at)?)),
+        11 => Ok(Real(float.widen(std.codec.take_f32(row, mut at)?))),
+        12 => Ok(Real(std.codec.take_f64(row, mut at)?)),
+        13 => {
+            let text = std.codec.take_string(row, mut at)?
+            Ok(Octets(string.into_bytes(take text)))
+        },
+        14 => Ok(Octets(std.codec.take_bytes(row, mut at)?)),
+        19 => Ok(Signed(std.codec.take_i64(row, mut at)?)),
+        _ => Error(Schema(at)),
+    }
+}
+
+/// Append a row from the codec used to construct p. Includes the two system columns.
+pub fn shred(p: Plan, timestamp: i64, weight: u32, row: Bytes, mut w: parquet.Writer) -> Result[(), std.codec.DecodeError] {
+    let mut at = 0u64
+    let count = list.len(p.wire)
+    let mut values: List[Decoded] = list.with_capacity(count)
+    for index in 0u64 .. count {
+        list.push(mut values, read_field(p, index, row, mut at)?)
+    }
+    if at != list.len(row) {
+        return Error(Trailing(at))
+    }
+    parquet.push_i64(mut w, timestamp)
+    parquet.push_u64(mut w, int.widen(weight))
+    for v in values {
+        match v {
+            Missing => parquet.push_null(mut w),
+            Boolean(x) => parquet.push_bool(mut w, x),
+            Signed(x) => parquet.push_i64(mut w, x),
+            Unsigned(x) => parquet.push_u64(mut w, x),
+            Real(x) => parquet.push_f64(mut w, x),
+            Octets(x) => parquet.push_bytes(mut w, x),
+        }
+    }
+    Ok(())
+}

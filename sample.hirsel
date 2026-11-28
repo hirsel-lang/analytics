@@ -1,0 +1,148 @@
+pub type Sampler: send {
+    slots: List[u64],
+    budget: u32,
+    window_us: u64,
+    pressure: u32
+}
+
+pub fn sampler(slots: u64, budget: u32, window_ms: u64) -> Sampler {
+    let mut table: List[u64] = list.with_capacity(slots)
+    list.fill(mut table, slots, 0)
+    Sampler(slots: take table, budget, window_us: window_ms * 1000, pressure: 0)
+}
+
+pub fn admit(mut s: Sampler, key: u64, at: i64, word: u64) -> u32 {
+    let mut level = 0u32
+    if s.budget != 0 {
+        let width: i64 = int.narrow(s.window_us)
+        let epoch = at / width - if at % width < 0 {
+            1
+        } else {
+            0
+        }
+        let window: u32 = int.truncate(epoch)
+        let index = key & (list.len(s.slots) - 1)
+        let entry = s.slots[index]
+        let previous: u32 = int.truncate(entry >> 32)
+        let seen: u32 = if previous == window {
+            int.truncate(entry)
+        } else {
+            0
+        }
+        let updated = int.saturating_add(seen, 1)
+        let window_word: u64 = int.widen(window)
+        s.slots[index] = (window_word << 32) | int.widen(updated)
+        let arrivals: u64 = int.widen(seen)
+        let quota: u64 = int.widen(s.budget)
+        level = option.unwrap(int.ilog2(arrivals / quota + 1))
+    }
+    let shift: u32 = if level + s.pressure > 31 {
+        31
+    } else {
+        level + s.pressure
+    }
+    let weight = 1u32 << shift
+    if word & int.widen(weight - 1) == 0 {
+        weight
+    } else {
+        0
+    }
+}
+
+pub const FRAME: u64 = 16
+
+const MAX_WEIGHT: u32 = 0x80000000
+
+pub type Frame {
+    weight: u32,
+    time_us: i64,
+    lo: u64,
+    hi: u64
+}
+
+fn patch(mut b: Bytes, at: u64, width: u64, n: u64) {
+    let mut bits = n
+    for i in at .. at + width {
+        b[i] = int.truncate(bits)
+        bits >>= 8
+    }
+}
+
+pub fn begin(mut b: Bytes, weight: u32, time_us: i64) -> u64 {
+    let at = list.len(b)
+    list.fill(mut b, FRAME, 0)
+    patch(mut b, at + 4, 4, int.widen(weight))
+    patch(mut b, at + 8, 8, int.truncate(time_us))
+    at + FRAME
+}
+
+pub fn end(mut b: Bytes, at: u64) {
+    patch(mut b, at - FRAME, 4, list.len(b) - at)
+}
+
+pub fn frame(b: Bytes, at: u64) -> Option[Frame] {
+    let mut cursor = at
+    let Ok(len) = std.codec.take_u32(b, mut cursor) else {
+        return None
+    }
+    let Ok(weight) = std.codec.take_u32(b, mut cursor) else {
+        return None
+    }
+    let Ok(time_us) = std.codec.take_i64(b, mut cursor) else {
+        return None
+    }
+    let n: u64 = int.widen(len)
+    if n > list.len(b) - cursor {
+        return None
+    }
+    Some(Frame(weight, time_us, lo: cursor, hi: cursor + n))
+}
+
+pub type Thinned {
+    sampled: u64,
+    lost_rows: u64,
+    lost_weight: u64
+}
+
+fn thin_with(mut b: Bytes, keep: scoped fn() -> bool) -> Thinned {
+    let mut at = 0u64
+    let mut out = 0u64
+    let mut sampled = 0u64
+    let mut lost_rows = 0u64
+    let mut lost_weight = 0u64
+    while let Some(f) = frame(b, at) {
+        if f.weight == MAX_WEIGHT {
+            lost_rows += 1
+            lost_weight += int.widen(f.weight)
+        } else if keep() {
+            let len = f.hi - at
+            list.copy_within(mut b, at, out, len)
+            let weight: u64 = int.widen(f.weight)
+            patch(mut b, out + 4, 4, weight << 1)
+            out += len
+        } else {
+            sampled += 1
+        }
+        at = f.hi
+    }
+    list.truncate(mut b, out)
+    Thinned(sampled, lost_rows, lost_weight)
+}
+
+pub fn thin(mut b: Bytes, mut rng: std.rand.Pcg) -> Thinned {
+    thin_with(mut b, scoped fn() -> bool {
+        std.rand.next(mut rng) & 1 == 0
+    })
+}
+
+pub fn count(b: Bytes) -> (u64, u64) {
+    let mut at = 0u64
+    let mut rows = 0u64
+    let mut weight = 0u64
+    while let Some(f) = frame(b, at) {
+        rows += 1
+        weight += int.widen(f.weight)
+        at = f.hi
+    }
+    (rows, weight)
+}

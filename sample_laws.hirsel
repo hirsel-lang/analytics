@@ -1,0 +1,83 @@
+@test
+pub fn dyadic_weight_and_rare_key_prefix() -> Result[(), String] {
+    let mut kept = 0u64
+    let mut total = 0u64
+    for word in 0u64 .. 32 {
+        let mut s = sampler(8, 2, 1)
+        for _ in 0u64 .. 30 {
+            let _ = admit(mut s, 1, 10, 0)
+        }
+        let weight = admit(mut s, 1, 10, word)
+        if weight != 0 {
+            if weight != 16 {
+                return Error("the 31st row at budget 2 has weight 16")
+            }
+            kept += 1
+            total += int.widen(weight)
+        }
+        if admit(mut s, 2, 10, word) != 1 {
+            return Error("a rare key in a different slot keeps the exact prefix")
+        }
+        if admit(mut s, 1, 1010, word) != 1 {
+            return Error("the next window restores the exact prefix")
+        }
+    }
+    if kept == 2 && total == 32 {
+        Ok(())
+    } else {
+        Error("exact inverse probability over all low-bit patterns")
+    }
+}
+
+@test
+pub fn thinning_preserves_mean_weight_and_charges_weight_cap() -> Result[(), String] {
+    let mut total = 0u64
+    let mut weighted = 0u64
+    for pattern in 0u64 .. 8 {
+        let mut frames: Bytes = list.with_capacity(68)
+        for row in 0u64 .. 4 {
+            let probability = if row == 3 {
+                0x80000000u32
+            } else {
+                1u32 << int.narrow(row)
+            }
+            let pos = begin(mut frames, probability, int.narrow(row))
+            list.push(mut frames, int.narrow(row + 10))
+            end(mut frames, pos)
+        }
+        let mut bit = 0u64
+        let removed = thin_with(mut frames, scoped fn() -> bool {
+            let keep = pattern & (1 << bit) != 0
+            bit += 1
+            keep
+        })
+        if removed.lost_rows != 1 || removed.lost_weight != 0x80000000 || bit != 3 {
+            return Error("the saturated weight is charged exactly once")
+        }
+        let mut at = 0u64
+        let mut kept = 0u64
+        for row in 0u64 .. 3 {
+            if pattern & (1 << row) != 0 {
+                let Some(entry) = frame(frames, at) else {
+                    return Error("kept frame missing")
+                }
+                let expected_time: i64 = int.narrow(row)
+                let weight: u64 = int.widen(entry.weight)
+                if entry.time_us != expected_time || weight != 2 << row || entry.hi != entry.lo + 1 || frames[entry.lo] != int.narrow(row + 10) {
+                    return Error("thinning changed a frame outside its weight")
+                }
+                at = entry.hi
+                kept += 1
+                total += weight
+                weighted += (row + 10) * weight
+            }
+        }
+        if at != list.len(frames) || removed.sampled + kept != 3 {
+            return Error("thinning left bytes behind or lost a sample counter")
+        }
+    }
+    if total != 8 * 7 || weighted != 8 * (10 + 22 + 48) {
+        return Error("mean thinned count and sum must equal the input")
+    }
+    Ok(())
+}

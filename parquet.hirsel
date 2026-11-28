@@ -1,0 +1,182 @@
+pub type Kind: key = Bool | Int | Uint | Double | Text | Blob | Micros
+
+pub type Column: send {
+    name: String,
+    kind: Kind,
+    nullable: bool
+}
+
+pub type Compression: send + key = Uncompressed | Zstd(u8)
+
+pub type Error = NoColumns | DuplicateName(String) | Level(u8) | GroupRows
+
+type Value: key = Null | Bits(u64) | Binary(Bytes)
+
+type Note {
+    key: String,
+    value: String
+}
+
+type Chunk {
+    data_at: u64,
+    dict_at: Option[u64],
+    values: u64,
+    plain_size: u64,
+    stored_size: u64,
+    nulls: u64,
+    min: Option[Bytes],
+    max: Option[Bytes],
+}
+
+type Group {
+    rows: u64,
+    chunks: List[Chunk],
+}
+
+pub opaque type Writer {
+    columns: List[Column],
+    compression: Compression,
+    group_rows: u64,
+    pending: List[List[Value]],
+    cursor: u64,
+    pending_rows: u64,
+    pending_bytes: u64,
+    total_rows: u64,
+    out: Bytes,
+    groups: List[Group],
+    notes: List[Note],
+}
+
+pub fn writer(take columns: List[Column], c: Compression, group_rows: u64) -> Result[Writer, Error] {
+    let count = list.len(columns)
+    if count == 0 {
+        return Error(NoColumns)
+    }
+    if group_rows == 0 || group_rows > 0x7fffffff {
+        return Error(GroupRows)
+    }
+    if let Zstd(level) = c {
+        if level < 1 || level > 22 {
+            return Error(Level(level))
+        }
+    }
+    let mut names: Map[String, bool] = map.new()
+    let mut pending: List[List[Value]] = list.with_capacity(count)
+    for col in columns {
+        if map.contains(names, col.name) {
+            return Error(DuplicateName(clone(col.name)))
+        }
+        let _ = map.insert(mut names, clone(col.name), true)
+        list.push(mut pending, list.new())
+    }
+    Ok(Writer(columns: take columns, compression: c, group_rows, pending: take pending, cursor: 0, pending_rows: 0, pending_bytes: 0, total_rows: 0, out: b"PAR1", groups: list.new(), notes: list.new()))
+}
+
+pub fn rows(w: Writer) -> u64 {
+    w.total_rows
+}
+
+pub fn buffered(w: Writer) -> u64 {
+    list.len(w.out) + w.pending_bytes
+}
+
+pub fn note(mut w: Writer, take key: String, take value: String) {
+    list.push(mut w.notes, Note(key: take key, value: take value))
+}
+
+fn push(mut w: Writer, take v: Value, n: u64) {
+    list.push(mut w.pending[w.cursor], take v)
+    w.pending_bytes += n
+    w.cursor += 1
+    if w.cursor == list.len(w.columns) {
+        w.cursor = 0
+        w.pending_rows += 1
+        w.total_rows += 1
+        if w.pending_rows == w.group_rows {
+            finish_group(mut w)
+        }
+    }
+}
+
+pub fn push_bool(mut w: Writer, v: bool) {
+    if w.columns[w.cursor].kind != Bool {
+        fail("push_bool requires BOOLEAN")
+    }
+    push(mut w, Bits(if v {
+        1
+    } else {
+        0
+    }), 1)
+}
+
+pub fn push_i64(mut w: Writer, v: i64) {
+    let kind = w.columns[w.cursor].kind
+    if kind != Int && kind != Micros {
+        fail("push_i64 requires signed INT64")
+    }
+    push(mut w, Bits(int.truncate(v)), 8)
+}
+
+pub fn push_u64(mut w: Writer, v: u64) {
+    if w.columns[w.cursor].kind != Uint {
+        fail("push_u64 requires UINT64")
+    }
+    push(mut w, Bits(v), 8)
+}
+
+pub fn push_f64(mut w: Writer, v: f64) {
+    if w.columns[w.cursor].kind != Double {
+        fail("push_f64 requires DOUBLE")
+    }
+    push(mut w, Bits(float.to_bits64(v)), 8)
+}
+
+pub fn push_bytes(mut w: Writer, v: Bytes) {
+    let kind = w.columns[w.cursor].kind
+    if kind != Text && kind != Blob {
+        fail("push_bytes requires BYTE_ARRAY")
+    }
+    let n = list.len(v)
+    if n > 0x7fffff00 {
+        fail("Parquet byte value exceeds V1 page size")
+    }
+    push(mut w, Binary(clone(v)), n + 4)
+}
+
+pub fn push_null(mut w: Writer) {
+    if !w.columns[w.cursor].nullable {
+        fail("push_null requires an optional column")
+    }
+    push(mut w, Null, 1)
+}
+
+fn finish_group(mut w: Writer) {
+    if w.pending_rows == 0 {
+        return
+    }
+    let n = list.len(w.columns)
+    let mut chunks: List[Chunk] = list.with_capacity(n)
+    for i in 0u64 .. n {
+        let chunk = write_chunk(mut w.out, w.columns[i], w.pending[i], w.compression)
+        list.push(mut chunks, take chunk)
+        list.truncate(mut w.pending[i], 0)
+    }
+    list.push(mut w.groups, Group(rows: w.pending_rows, chunks: take chunks))
+    w.pending_rows = 0
+    w.pending_bytes = 0
+}
+
+pub fn finish(take w0: Writer) -> Bytes {
+    let mut w = take w0
+    if w.cursor != 0 {
+        fail("incomplete Parquet row")
+    }
+    finish_group(mut w)
+    let start = list.len(w.out)
+    footer(mut w.out, w.columns, w.groups, w.compression, w.total_rows, w.notes)
+    let size = list.len(w.out) - start
+    let size32: u32 = int.narrow(size)
+    le(mut w.out, int.widen(size32), 4)
+    list.append(mut w.out, b"PAR1")
+    replace(mut w.out, list.new())
+}
