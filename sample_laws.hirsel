@@ -22,11 +22,54 @@ pub fn dyadic_weight_and_rare_key_prefix() -> Result[(), String] {
             return Error("the next window restores the exact prefix")
         }
     }
-    if kept == 2 && total == 32 {
-        Ok(())
-    } else {
-        Error("exact inverse probability over all low-bit patterns")
+    if kept != 2 || total != 32 {
+        return Error("exact inverse probability over all low-bit patterns")
     }
+    weighted_flood()
+}
+
+fn weighted_flood() -> Result[(), String] {
+    let mut count_error = 0i64
+    let mut sum_error = 0i64
+    let mut count_variance = 0i64
+    let mut sum_variance = 0i64
+    for seed in 0u64 .. 16 {
+        let mut s = sampler(16, 50, 1)
+        let mut rng = std.rand.new(seed, 0)
+        let mut band = 50u64
+        let mut expected = 1i64
+        for row in 0u64 .. 65536 {
+            if row == band {
+                band = 2 * band + 50
+                expected *= 2
+            }
+            let observation: i64 = if row % 2 == 0 {
+                7
+            } else {
+                -3
+            }
+            let weight: i64 = int.widen(admit(mut s, 1, 0, std.rand.next(mut rng)))
+            if weight != 0 && weight != expected {
+                return Error("retained hot row did not carry its quota-band weight")
+            }
+            count_error += weight - 1
+            sum_error += observation * (weight - 1)
+            count_variance += expected - 1
+            sum_variance += (expected - 1) * observation * observation
+            if row % 8192 == 8191 {
+                let rare = 2 + row / 8192
+                if admit(mut s, rare, 0, std.rand.next(mut rng)) != 1 {
+                    return Error("hot-key traffic changed a rare key's weight")
+                }
+            }
+        }
+    }
+    // Var(weight * kept) = weight - 1 under the independent draw model.
+    // The fixed-stream check uses a five-standard-error interval for each estimate.
+    if count_error * count_error > 25 * count_variance || sum_error * sum_error > 25 * sum_variance {
+        return Error("weighted COUNT or signed SUM left its fixed-stream error bound")
+    }
+    Ok(())
 }
 
 @test
