@@ -66,6 +66,7 @@ jobs:
           DESCRIPTION: "Typed event analytics and Parquet writing for Hirsel"
         run: |
           hirsel registry publish \
+            --generation 2 \
             --oidc-subject subject.json \
             --oidc-token-command ./oidc-token.sh \
             --description "$DESCRIPTION" \
