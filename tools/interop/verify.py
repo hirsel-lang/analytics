@@ -295,10 +295,61 @@ def check_typed_capture(root):
     print("typed capture: derived fixed-width values, UTC partition and weighted SQL agree")
 
 
+def data_page_payload(path, column_index, compressed):
+    data = path.read_bytes()
+    parquet = pq.ParquetFile(path)
+    column = parquet.metadata.row_group(0).column(column_index)
+    position = column.data_page_offset
+    header, used = decode_struct(data[position:position + 128])
+    assert header[1] == 0
+    payload = data[position + used:position + used + header[3]]
+    if compressed:
+        payload = zstd.ZstdDecompressor().decompress(payload)
+    assert len(payload) == header[2]
+    return header, payload
+
+
+def check_hybrid(path, compressed):
+    expected = [{"run": (i // 512) % 2,
+                 "run_alt": None if i % 16 == 15 else (i // 512) % 2}
+                for i in range(1024)]
+    parquet = pq.ParquetFile(path)
+    assert parquet.metadata.num_row_groups == 1 and parquet.metadata.num_rows == 1024
+    assert parquet.read().to_pylist() == expected
+    connection = duckdb.connect()
+    rows = connection.execute("SELECT run, run_alt FROM read_parquet(?)", [str(path)]).fetchall()
+    assert rows == [(row["run"], row["run_alt"]) for row in expected]
+    for column_index in range(2):
+        column = parquet.metadata.row_group(0).column(column_index)
+        assert column.compression == ("ZSTD" if compressed else "UNCOMPRESSED")
+        assert "RLE_DICTIONARY" in column.encodings
+    _, payload = data_page_payload(path, 0, compressed)
+    assert payload == b"\x01\x80\x08\x00\x80\x08\x01"
+    print(f"{path.name}: 1024 rows decode in both readers and the required column uses two repeated runs")
+
+
+def check_zstd_levels(root):
+    expected = [{"value": i // 4} for i in range(8)]
+    for level in range(1, 20):
+        path = root / f"zstd-level-{level}.parquet"
+        parquet = pq.ParquetFile(path)
+        assert parquet.metadata.num_row_groups == 1 and parquet.metadata.num_rows == 8
+        assert parquet.metadata.row_group(0).column(0).compression == "ZSTD"
+        assert parquet.read().to_pylist() == expected
+        connection = duckdb.connect()
+        assert connection.execute("SELECT value FROM read_parquet(?)", [str(path)]).fetchall() == [
+            (row["value"],) for row in expected
+        ]
+    print("zstd levels 1..19: every nonempty group decodes in DuckDB and PyArrow")
+
+
 if __name__ == "__main__":
     root = Path(sys.argv[1])
     files = {path.name for path in root.glob("*.parquet")}
-    assert files == {"plain.parquet", "zstd.parquet"}, files
+    assert files == {"plain.parquet", "zstd.parquet", "hybrid.parquet", "hybrid-zstd.parquet", *{f"zstd-level-{level}.parquet" for level in range(1, 20)}}, files
     verify(root / "plain.parquet", compressed=False)
     verify(root / "zstd.parquet", compressed=True)
+    check_hybrid(root / "hybrid.parquet", compressed=False)
+    check_hybrid(root / "hybrid-zstd.parquet", compressed=True)
+    check_zstd_levels(root)
     check_typed_capture(root)

@@ -14,3 +14,174 @@ pub fn compact_field_deltas_and_list_sizes() -> Result[(), String] {
         Error("Compact field delta, zigzag integer, or sequence length")
     }
 }
+
+fn one_column() -> List[Column] {
+    let mut columns: List[Column] = list.with_capacity(1)
+    list.push(mut columns, Column(name: "value", kind: Uint, nullable: false))
+    take columns
+}
+
+@test
+pub fn zstd_levels_outside_the_encoder_domain_refuse_the_writer() -> Result[(), String] {
+    for level in [0u8, 20u8, 21u8, 22u8, 23u8] {
+        match writer(one_column(), Zstd(level), 1) {
+            Error(Level(refused)) if refused == level => (),
+            _ => return Error("a Zstd level outside 1..=19 must return Level"),
+        }
+    }
+    Ok(())
+}
+
+@test
+pub fn zstd_levels_one_through_nineteen_write_nonempty_groups() -> Result[(), String] {
+    for level in 1u64 .. 20 {
+        let mut w = result.unwrap(writer(one_column(), Zstd(int.narrow(level)), 4))
+        for i in 0u64 .. 4 {
+            push_u64(mut w, i)
+        }
+        let body = finish(take w)
+        if list.len(body) <= 8 {
+            return Error("every legal Zstd level must write a nonempty group")
+        }
+    }
+    Ok(())
+}
+
+fn push_repeated_width_one(mut xs: List[u32], value: u32, count: u64) {
+    for _ in 0u64 .. count {
+        list.push(mut xs, value)
+    }
+}
+
+fn read_hybrid_varint(raw: Bytes, mut at: u64) -> u64 {
+    let mut value = 0u64
+    let mut shift = 0u64
+    loop {
+        let byte: u64 = int.widen(raw[at])
+        at += 1
+        value |= (byte & 127u64) << shift
+        if byte & 128u64 == 0u64 {
+            return value
+        }
+        shift += 7
+    }
+}
+
+fn decode_hybrid_width_one(raw: Bytes, count: u64) -> List[u32] {
+    let mut out: List[u32] = list.with_capacity(count)
+    let mut at = 0u64
+    while list.len(out) < count {
+        let header = read_hybrid_varint(raw, mut at)
+        if header & 1 == 0 {
+            let run = header >> 1u64
+            let repeated: u64 = int.widen(raw[at])
+            let value: u32 = int.narrow(repeated & 1u64)
+            at += 1
+            for _ in 0u64 .. run {
+                list.push(mut out, value)
+            }
+        } else {
+            let groups = header >> 1u64
+            for i in 0u64 .. groups * 8u64 {
+                if list.len(out) < count {
+                    let byte: u64 = int.widen(raw[at + i / 8u64])
+                    list.push(mut out, int.narrow((byte >> (i % 8u64)) & 1u64))
+                }
+            }
+            at += groups
+        }
+    }
+    take out
+}
+
+fn same_width_one(actual: List[u32], expected: List[u32]) -> bool {
+    if list.len(actual) != list.len(expected) {
+        return false
+    }
+    for i in 0u64 .. list.len(expected) {
+        if actual[i] != expected[i] {
+            return false
+        }
+    }
+    true
+}
+
+@test
+pub fn hybrid_packs_or_repeats_at_the_eight_value_boundary() -> Result[(), String] {
+    for count in [7u64, 8u64, 9u64] {
+        let mut input: List[u32] = list.new()
+        push_repeated_width_one(mut input, 0, count)
+        let mut encoded: Bytes = list.new()
+        hybrid(mut encoded, input, 1)
+        let expected = if count == 9 {
+            b"\x12\x00"
+        } else {
+            b"\x03\x00"
+        }
+        if encoded != expected {
+            return Error("run header and bytes at the 7/8/9 boundary disagree with the grammar")
+        }
+        if !same_width_one(decode_hybrid_width_one(encoded, count), input) {
+            return Error("the independent width-one hybrid decode lost boundary values")
+        }
+    }
+    Ok(())
+}
+
+@test
+pub fn hybrid_splits_two_long_constant_runs() -> Result[(), String] {
+    let mut input: List[u32] = list.new()
+    push_repeated_width_one(mut input, 0, 512)
+    push_repeated_width_one(mut input, 1, 512)
+    let mut encoded: Bytes = list.new()
+    hybrid(mut encoded, input, 1)
+    if encoded != b"\x80\x08\x00\x80\x08\x01" {
+        return Error("512 zeros then 512 ones at width 1 must use two repeated runs in six bytes")
+    }
+    if !same_width_one(decode_hybrid_width_one(encoded, 1024), input) {
+        return Error("the independent width-one hybrid decode lost long-run values")
+    }
+    Ok(())
+}
+
+@test
+pub fn nullable_dictionary_page_size_counts_levels_and_omits_null_ids() -> Result[(), String] {
+    let column = Column(name: "label", kind: Text, nullable: true)
+    let mut values: List[Value] = list.with_capacity(64)
+    for i in 0u64 .. 64 {
+        if i == 0 {
+            list.push(mut values, Null)
+        } else {
+            list.push(mut values, Binary(string.into_bytes("x")))
+        }
+    }
+    let Some(dict) = dictionary(values, Text) else {
+        return Error("one repeated string must use a dictionary")
+    }
+    let payload = data_payload(column, values, Some(clone(dict)), 0, 64)
+    let expected = b"\x04\x00\x00\x00\x03\xfe\x70\x01\x01\x7e\x00"
+    if payload != expected {
+        return Error("definition levels must include the null and dictionary IDs must omit it")
+    }
+    if encoded_page_size(column, values, Some(clone(dict)), 0, 64) != list.len(expected) {
+        return Error("the physical page size estimate must match the written payload")
+    }
+    Ok(())
+}
+
+@test
+pub fn hybrid_keeps_repeated_short_runs_packed_in_a_long_stream() -> Result[(), String] {
+    let mut input: List[u32] = list.new()
+    for block in 0u64 .. 10 {
+        push_repeated_width_one(mut input, int.narrow(block % 2), 9)
+    }
+    let mut encoded: Bytes = list.new()
+    hybrid(mut encoded, input, 1)
+    if list.len(encoded) != 13u64 || encoded[0] != 0x19 {
+        return Error("ten alternating nine-value runs must stay in one cheaper packed run")
+    }
+    if !same_width_one(decode_hybrid_width_one(encoded, 90), input) {
+        return Error("the independent width-one hybrid decode lost packed short-run values")
+    }
+    Ok(())
+}

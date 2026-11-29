@@ -37,32 +37,55 @@ fn scalar(mut out: Bytes, v: Value, width: u64, length: bool) {
     }
 }
 
-// One packed run, padded only at the end. An all-equal stream takes one RLE run.
-fn hybrid(mut out: Bytes, xs: List[u32], width: u32) {
-    let count = list.len(xs)
-    if count == 0 {
-        return
+fn varint_size(value: u64) -> u64 {
+    let mut n = value
+    let mut size = 1u64
+    while n >= 128 {
+        size += 1
+        n >>= 7
     }
-    let first = xs[0]
-    let mut same = true
-    for x in xs {
-        if x != first {
-            same = false
-            break
-        }
+    size
+}
+
+fn rle_value_width(width: u32) -> u64 {
+    int.widen((width + 7) / 8)
+}
+
+fn packed_data_bytes(count: u64, width: u32) -> u64 {
+    ((count + 7) / 8) * int.widen(width)
+}
+
+fn packed_header_bytes(count: u64) -> u64 {
+    let groups = (count + 7) / 8
+    varint_size((groups << 1) | 1)
+}
+
+fn rle_bytes(count: u64, width: u32) -> u64 {
+    varint_size(count << 1) + rle_value_width(width)
+}
+
+fn cheaper_as_rle(count: u64, width: u32, pending: u64, final: bool) -> bool {
+    let packed = count * int.widen(width) + if pending == 0 && final {
+        8 * packed_header_bytes(count)
+    } else {
+        0
     }
-    if same {
-        varint(mut out, count << 1)
-        le(mut out, int.widen(first), int.widen((width + 7) / 8))
-        return
-    }
+    8 * rle_bytes(count, width) < packed
+}
+
+fn write_rle(mut out: Bytes, value: u32, width: u32, count: u64) {
+    varint(mut out, count << 1)
+    le(mut out, int.widen(value), rle_value_width(width))
+}
+
+fn write_packed(mut out: Bytes, xs: List[u32], start: u64, count: u64, width: u32) {
     let groups = (count + 7) / 8
     varint(mut out, (groups << 1) | 1)
     let mut bits = 0u64
     let mut used = 0u32
     for i in 0u64 .. groups * 8 {
         let x: u64 = if i < count {
-            int.widen(xs[i])
+            int.widen(xs[start + i])
         } else {
             0
         }
@@ -74,6 +97,118 @@ fn hybrid(mut out: Bytes, xs: List[u32], width: u32) {
             bits >>= 8
         }
     }
+}
+
+fn hybrid_impl(mut out: Bytes, xs: List[u32], width: u32, write: bool) -> u64 {
+    let count = list.len(xs)
+    if count == 0 {
+        return 0
+    }
+    let mut written = 0u64
+    let mut at = 0u64
+    let mut pending_start = 0u64
+    let mut pending = 0u64
+    while at < count {
+        let value = xs[at]
+        let mut end = at + 1
+        while end < count && xs[end] == value {
+            end += 1
+        }
+        let run = end - at
+        let align = if pending != 0 && pending % 8 != 0 {
+            8 - pending % 8
+        } else {
+            0
+        }
+        let join = if run < align {
+            run
+        } else {
+            align
+        }
+        let repeated = run - join
+        if repeated != 0 && cheaper_as_rle(repeated, width, pending + join, end == count) {
+            let packed = pending + join
+            if packed != 0 {
+                if write {
+                    write_packed(mut out, xs, pending_start, packed, width)
+                }
+                written += packed_header_bytes(packed) + packed_data_bytes(packed, width)
+            }
+            if write {
+                write_rle(mut out, value, width, repeated)
+            }
+            written += rle_bytes(repeated, width)
+            pending = 0
+            pending_start = end
+        } else {
+            if pending == 0 {
+                pending_start = at
+            }
+            pending += run
+        }
+        at = end
+    }
+    if pending != 0 {
+        if write {
+            write_packed(mut out, xs, pending_start, pending, width)
+        }
+        written += packed_header_bytes(pending) + packed_data_bytes(pending, width)
+    }
+    written
+}
+
+fn hybrid_plan(xs: List[u32], width: u32) -> (u64, u64, u64) {
+    let count = list.len(xs)
+    if count == 0 {
+        return (0, 0, 0)
+    }
+    let mut scratch: Bytes = list.new()
+    let mixed = hybrid_impl(mut scratch, xs, width, false)
+    let packed = packed_header_bytes(count) + packed_data_bytes(count, width)
+    let first = xs[0]
+    let mut same = true
+    for x in xs {
+        if x != first {
+            same = false
+            break
+        }
+    }
+    let repeated = if same {
+        rle_bytes(count, width)
+    } else {
+        0xffffffffffffffff
+    }
+    (mixed, packed, repeated)
+}
+
+fn hybrid_cost(xs: List[u32], width: u32) -> u64 {
+    let (mixed, packed, repeated) = hybrid_plan(xs, width)
+    if mixed < packed && mixed <= repeated {
+        mixed
+    } else if repeated < packed {
+        repeated
+    } else {
+        packed
+    }
+}
+
+fn hybrid(mut out: Bytes, xs: List[u32], width: u32) {
+    let count = list.len(xs)
+    if count == 0 {
+        return
+    }
+    let (mixed, packed, repeated) = hybrid_plan(xs, width)
+    if mixed < packed && mixed <= repeated {
+        let _ = hybrid_impl(mut out, xs, width, true)
+    } else if repeated < packed {
+        write_rle(mut out, xs[0], width, count)
+    } else {
+        write_packed(mut out, xs, 0, count, width)
+    }
+}
+
+fn hybrid_size(xs: List[u32], width: u32) -> u64 {
+    hybrid_cost(xs, width)
 }
 
 fn levels(mut out: Bytes, values: List[Value]) {
@@ -307,6 +442,61 @@ fn extrema(kind: Kind, values: List[Value]) -> (u64, Option[Bytes], Option[Bytes
     (nulls, Some(bound_value(kind, values[lo], true)), Some(bound_value(kind, values[hi], false)))
 }
 
+fn encoded_page_size(column: Column, values: List[Value], d: Option[Dictionary], lo: u64, hi: u64) -> u64 {
+    let page = list.slice(values, lo, hi)
+    let mut size = 0u64
+    if column.nullable {
+        let mut presence: List[u32] = list.with_capacity(hi - lo)
+        for v in page {
+            list.push(mut presence, if v == Null {
+                0
+            } else {
+                1
+            })
+        }
+        size += 4 + hybrid_size(presence, 1)
+    }
+    if let Some(dict) = d {
+        let mut ids: List[u32] = list.with_capacity(hi - lo)
+        for i in lo .. hi {
+            if values[i] != Null {
+                list.push(mut ids, dict.ids[i])
+            }
+        }
+        size += 1 + hybrid_size(ids, dict.width)
+    } else if column.kind == Bool {
+        size += (hi - lo + 7) / 8
+    } else {
+        for v in page {
+            size += value_size(column.kind, v)
+        }
+    }
+    size
+}
+
+fn page_end(column: Column, values: List[Value], d: Option[Dictionary], lo: u64, count: u64) -> u64 {
+    if encoded_page_size(column, values, d, lo, count) <= PAGE_BYTES - 32 {
+        return count
+    }
+    let first = lo + 1
+    if encoded_page_size(column, values, d, lo, first) > PAGE_BYTES - 32 {
+        return first
+    }
+    let mut fit = first
+    let mut left = lo + 2
+    let mut right = count
+    while left <= right {
+        let mid = left + (right - left) / 2
+        if encoded_page_size(column, values, d, lo, mid) <= PAGE_BYTES - 32 {
+            fit = mid
+            left = mid + 1
+        } else {
+            right = mid - 1
+        }
+    }
+    fit
+}
+
 fn write_chunk(mut out: Bytes, column: Column, values: List[Value], compression: Compression) -> Chunk {
     let start = list.len(out)
     let d = dictionary(values, column.kind)
@@ -326,17 +516,7 @@ fn write_chunk(mut out: Bytes, column: Column, values: List[Value], compression:
     let count = list.len(values)
     let mut lo = 0u64
     while lo < count {
-        let mut hi = lo
-        let mut size_bytes = 0u64
-        while hi < count {
-            // Account for definition levels and use PLAIN value widths as a safe upper bound.
-            let size = value_size(column.kind, values[hi]) + 1
-            if hi > lo && size_bytes + size > PAGE_BYTES - 32 {
-                break
-            }
-            size_bytes += size
-            hi += 1
-        }
+        let hi = page_end(column, values, d, lo, count)
         let payload = data_payload(column, values, d, lo, hi)
         plain_size += write_page(mut out, take payload, hi - lo, false, encoding, compression)
         lo = hi

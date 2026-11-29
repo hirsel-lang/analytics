@@ -99,6 +99,38 @@ fn make(c: analytics.parquet.Compression) -> Bytes {
     analytics.parquet.finish(take w)
 }
 
+
+fn hybrid_columns() -> List[analytics.parquet.Column] {
+    let mut cols: List[analytics.parquet.Column] = list.with_capacity(2)
+    list.push(mut cols, analytics.parquet.Column(name: "run", kind: Uint, nullable: false))
+    list.push(mut cols, analytics.parquet.Column(name: "run_alt", kind: Uint, nullable: true))
+    take cols
+}
+
+fn make_hybrid(c: analytics.parquet.Compression) -> Bytes {
+    let mut w = result.unwrap(analytics.parquet.writer(hybrid_columns(), c, 1024))
+    for i in 0u64 .. 1024 {
+        let value = (i / 512) % 2
+        analytics.parquet.push_u64(mut w, value)
+        if i % 16 == 15 {
+            analytics.parquet.push_null(mut w)
+        } else {
+            analytics.parquet.push_u64(mut w, value)
+        }
+    }
+    analytics.parquet.finish(take w)
+}
+
+fn make_zstd_level(level: u64) -> Bytes {
+    let mut cols: List[analytics.parquet.Column] = list.with_capacity(1)
+    list.push(mut cols, analytics.parquet.Column(name: "value", kind: Uint, nullable: false))
+    let mut w = result.unwrap(analytics.parquet.writer(take cols, Zstd(int.narrow(level)), 8))
+    for i in 0u64 .. 8 {
+        analytics.parquet.push_u64(mut w, i / 4)
+    }
+    analytics.parquet.finish(take w)
+}
+
 type Fixed: codec {
     tiny: i8,
     narrow: i16,
@@ -158,6 +190,21 @@ pub fn main(d: Dir) -> Result[(), Exit] waits {
     }
     if let Error(_) = std.file.replace(d, "zstd.parquet", packed) {
         return Error(Exit(status: 1))
+    }
+    if let Error(_) = std.file.replace(d, "hybrid.parquet", make_hybrid(Uncompressed)) {
+        return Error(Exit(status: 1))
+    }
+    if let Error(_) = std.file.replace(d, "hybrid-zstd.parquet", make_hybrid(Zstd(3))) {
+        return Error(Exit(status: 1))
+    }
+    for level in 1u64 .. 20 {
+        let mut name = string.new()
+        string.push(mut name, "zstd-level-")
+        string.push_u64(mut name, level)
+        string.push(mut name, ".parquet")
+        if let Error(_) = std.file.replace(d, name, make_zstd_level(level)) {
+            return Error(Exit(status: 1))
+        }
     }
     fixed_capture(d)
 }

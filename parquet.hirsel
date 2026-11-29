@@ -8,6 +8,10 @@ pub type Column: send {
 
 pub type Compression: send + key = Uncompressed | Zstd(u8)
 
+pub fn legal_zstd_level(level: u8) -> bool {
+    level >= 1 && level <= 19
+}
+
 pub type Error = NoColumns | DuplicateName(String) | Level(u8) | GroupRows
 
 type Value: key = Null | Bits(u64) | Binary(Bytes)
@@ -56,7 +60,7 @@ pub fn writer(take columns: List[Column], c: Compression, group_rows: u64) -> Re
         return Error(GroupRows)
     }
     if let Zstd(level) = c {
-        if level < 1 || level > 22 {
+        if !legal_zstd_level(level) {
             return Error(Level(level))
         }
     }

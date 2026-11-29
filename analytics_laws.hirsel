@@ -168,3 +168,20 @@ pub fn cancelled_producer_finalizes_without_waiting(tasks: Tasks) -> Result[(), 
     }
     Ok(())
 }
+
+@test
+pub fn zstd_levels_outside_the_encoder_domain_refuse_analytics() -> Result[(), String] {
+    let (c, _) = provide.clock(0, 0)
+    for level in [0u8, 20u8, 21u8, 22u8, 23u8] {
+        let mut config = spec("levels", 5, by_latency)
+        config.compression = Zstd(level)
+        if handle_bytes(config) != 0u64 || table_bytes(config) != 0u64 || drain_bytes(config) != 0u64 {
+            return Error("invalid Zstd levels must give zero size quotes")
+        }
+        match new(take config, c, std.codec.of()) {
+            Error(Config(_)) => (),
+            _ => return Error("invalid Zstd levels must refuse analytics construction with Config"),
+        }
+    }
+    Ok(())
+}
