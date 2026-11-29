@@ -9,4 +9,4 @@ trap 'rm -rf -- "$scratch"' EXIT
 source "$root/tools/stage-consumer.sh"
 stage_consumer "$root" bench "$scratch"
 cd -- "$scratch"
-hirsel build . --locked --release --limit 268435456 --grant Clock --grant Stdout -o "$output"
+hirsel build . --locked --release --set build.root_limit=268435456 --grant Clock --grant Stdout -o "$output"

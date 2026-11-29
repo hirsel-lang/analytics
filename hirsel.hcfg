@@ -21,7 +21,7 @@ pkg_v1.Package(
             ("analytics_laws.hirsel", "analytics"),
             ("sink_laws.hirsel", "sink_laws"),
         ],
-        limit: 268435456,
+        root_limit: Some(268435456),
         grants: [Tasks, Dir(".")],
         runs: [],
     )),
