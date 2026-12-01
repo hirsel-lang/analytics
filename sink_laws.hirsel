@@ -4,12 +4,15 @@ pub fn dir_sink_replaces_complete_file(d: Dir) -> Result[(), String] waits {
     let (first, _) = sink.to_dir(d, key, b"first")
     let (second, _) = sink.to_dir(d, key, b"complete replacement")
     if let (Stored, Stored) = (first, second) {
-        let actual = result.unwrap(std.file.read(d, key))
+        let mut actual: Bytes = list.new()
+        result.unwrap(std.file.read(d, mut actual, key))
         if actual != b"complete replacement" {
             return Error("replacement did not contain the complete new body")
         }
         let leaf = result.unwrap(std.dir.narrow(d, "requests/dt=1969-12-31/hour=23"))
-        if list.len(result.unwrap(std.dir.list(leaf, None))) != 1 {
+        let mut entries: List[std.dir.Entry] = list.new()
+        result.unwrap(std.dir.list(leaf, mut entries, None))
+        if list.len(entries) != 1 {
             return Error("temporary publication file escaped")
         }
         Ok(())
@@ -28,12 +31,13 @@ fn signing_root() -> Secret {
 }
 
 fn sim_config() -> std.sim.s3.Config {
-    let address = Addr(ip: V4(2130706433), port: 8080)
+    let address = Addr(ip: V4(127, 0, 0, 1), port: 8080)
     let mut network = std.sim.net.new(std.sim.net.defaults())
     let mut ips: List[Ip] = list.with_capacity(1)
     list.push(mut ips, address.ip)
     std.sim.net.resolve_as(mut network, "bucket.s3.test", take ips)
-    let raw: Inline[u8, 32] =[219, 184, 147, 172, 192, 16, 150, 73, 24, 241, 253, 67, 58, 221, 135, 199, 14, 139, 13, 182, 190, 48, 193, 251, 234, 254, 250, 94, 198, 186, 131, 120]
+    let raw: Inline[u8, 32] =[219, 184, 147, 172, 192, 16, 150, 73, 24, 241, 253, 67, 58, 221, 135,
+        199, 14, 139, 13, 182, 190, 48, 193, 251, 234, 254, 250, 94, 198, 186, 131, 120]
     let mut proof: Bytes = list.with_capacity(32)
     for i in 0u64 .. 32 {
         list.push(mut proof, raw[i])
@@ -42,7 +46,10 @@ fn sim_config() -> std.sim.s3.Config {
     let mut faults: List[std.sim.s3.Fault] = list.with_capacity(2)
     list.push(mut faults, ResetAfterBody)
     list.push(mut faults, Clean)
-    std.sim.s3.Config(address, cut: None, network: take network, after_resolve: None, credential: "AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request", signing_key: take signing_key, faults: take faults, holds: list.new(), exists_status: 412, fragment_bytes: 4096, max_body: 262144)
+    std.sim.s3.Config(address, cut: None, network: take network, after_resolve: None,
+        credential: "AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request",
+        signing_key: take signing_key, faults: take faults, holds: list.new(), exists_status: 412,
+        fragment_bytes: 4096, max_body: 262144)
 }
 
 fn object_plan() -> std.sim.world.Plan {
@@ -59,10 +66,12 @@ fn object_plan() -> std.sim.world.Plan {
 }
 
 fn store_check(endpoint: std.sim.s3.Endpoint, tasks: Tasks, c: Clock) -> Result[(), String] waits {
-    let bucket = std.object.Bucket(endpoint: "http://s3.test:8080", aws_region: "us-east-1", bucket: "bucket", prefix: "", style: Virtual)
+    let bucket = std.object.Bucket(endpoint: "http://s3.test:8080", aws_region: "us-east-1",
+        bucket: "bucket", prefix: "", style: Virtual)
     let credentials = std.cred.from_secret("AKIAIOSFODNN7EXAMPLE", signing_root(), "")
     let lanes = std.object.LaneConfig(requested_lanes: 1, lane_bytes: 1048576)
-    let Ok(take opened) = std.object.start_simulated(endpoint, tasks, take bucket, take credentials, c, provide.random(7), lanes, 30000000000) else {
+    let Ok(take opened) = std.object.start_simulated(endpoint, tasks, take bucket, take credentials,
+        c, provide.random(7), lanes, 30000000000) else {
         return Error("could not start simulated object client")
     }
     let mut client = take opened
@@ -83,7 +92,8 @@ fn store_check(endpoint: std.sim.s3.Endpoint, tasks: Tasks, c: Clock) -> Result[
     let Fatal = mismatch else {
         return Error("same length conflicting object must refuse")
     }
-    let (actual, returned) = std.object.fetch(mut client, key, list.with_capacity(70000), 30000000000)
+    let (actual, returned) = std.object.fetch(mut client, key, list.with_capacity(70000),
+        30000000000)
     if let Ok(_) = actual {
         if list.len(returned) == 70000 && returned[69999] == 41 {
             return Ok(())
@@ -96,7 +106,8 @@ fn store_check(endpoint: std.sim.s3.Endpoint, tasks: Tasks, c: Clock) -> Result[
 pub fn object_sink_reconciles_uncertain_put_by_digest(tasks: Tasks) -> Result[(), String] waits {
     let (take world, c) = std.sim.world.new(7, 0, 1369353600000)
     let driver = task.spawn(tasks, bytes 65536, take world, drive_time)
-    let (endpoint, take server) = std.sim.s3.start_service(tasks, sim_config(), object_plan(), c, 262144, 16777216)
+    let (endpoint, take server) = std.sim.s3.start_service(tasks, sim_config(), object_plan(), c,
+        262144, 16777216)
     let checked = store_check(endpoint, tasks, c)
     let report = result.unwrap(task.join(take server))
     result.unwrap(task.join(take driver))
@@ -112,7 +123,8 @@ pub fn object_sink_reconciles_uncertain_put_by_digest(tasks: Tasks) -> Result[()
         }
         return Error(take detail)
     }
-    if list.len(report.requests) < 2 || report.requests[0].method != "PUT" || report.requests[1].method != "HEAD" {
+    if list.len(report.requests) < 2 || report.requests[0].method != "PUT" ||
+        report.requests[1].method != "HEAD" {
         return Error("the reset must force std.object to reconcile the first PUT")
     }
     if map.len(report.objects) != 1 || report.writes != 1 {

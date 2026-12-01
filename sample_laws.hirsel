@@ -66,7 +66,8 @@ fn weighted_flood() -> Result[(), String] {
     }
     // Var(weight * kept) = weight - 1 under the independent draw model.
     // The fixed-stream check uses a five-standard-error interval for each estimate.
-    if count_error * count_error > 25 * count_variance || sum_error * sum_error > 25 * sum_variance {
+    if count_error * count_error > 25 * count_variance || sum_error * sum_error > 25 *
+        sum_variance {
         return Error("weighted COUNT or signed SUM left its fixed-stream error bound")
     }
     Ok(())
@@ -106,7 +107,8 @@ pub fn thinning_preserves_mean_weight_and_charges_weight_cap() -> Result[(), Str
                 }
                 let expected_time: i64 = int.narrow(row)
                 let weight: u64 = int.widen(entry.weight)
-                if entry.time_us != expected_time || weight != 2 << row || entry.hi != entry.lo + 1 || frames[entry.lo] != int.narrow(row + 10) {
+                if entry.time_us != expected_time || weight != 2 << row || entry.hi != entry.lo +
+                    1 || frames[entry.lo] != int.narrow(row + 10) {
                     return Error("thinning changed a frame outside its weight")
                 }
                 at = entry.hi

@@ -99,7 +99,6 @@ fn make(c: analytics.parquet.Compression) -> Bytes {
     analytics.parquet.finish(take w)
 }
 
-
 fn hybrid_columns() -> List[analytics.parquet.Column] {
     let mut cols: List[analytics.parquet.Column] = list.with_capacity(2)
     list.push(mut cols, analytics.parquet.Column(name: "run", kind: Uint, nullable: false))
@@ -161,7 +160,10 @@ fn fixed_capture(d: Dir) -> Result[(), Exit] waits {
         for i in 0u64 .. 3 {
             let k: i64 = int.narrow(i)
             let f: f64 = float.from_int(k)
-            let row = Fixed(tiny: int.narrow(-7 + k), narrow: -32760, small: -200001, signed: -9000000000, byte: 255, count: 65000, code: 4000000000, large: 0xffffffffffffffff - i, ratio: float.narrow(0.25 + f), value: f * 0.5, flag: i % 2 == 0, when: analytics.Micros(unix_micros: -1 - k), optional: if i == 1 {
+            let row = Fixed(tiny: int.narrow(-7 + k), narrow: -32760, small: -200001,
+                signed: -9000000000, byte: 255, count: 65000, code: 4000000000,
+                large: 0xffffffffffffffff - i, ratio: float.narrow(0.25 + f), value: f * 0.5,
+                flag: i % 2 == 0, when: analytics.Micros(unix_micros: -1 - k), optional: if i == 1 {
                 None
             } else {
                 Some(int.narrow(i))
@@ -172,7 +174,8 @@ fn fixed_capture(d: Dir) -> Result[(), Exit] waits {
         }
     }
     analytics.stop(take table, 0)
-    let report = analytics.drain(take writer, scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) waits {
+    let report = analytics.drain(take writer, scoped fn(key: String, take body: Bytes) -> (
+        analytics.Put, Bytes) waits {
         analytics.sink.to_dir(d, key, take body)
     })
     if report.rows == 3 && report.files == 1 {

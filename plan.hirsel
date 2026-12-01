@@ -114,7 +114,8 @@ pub fn of[T: codec](c: std.codec.Codec[T]) -> Result[Plan, Refusal] {
 
 type Decoded = Missing | Boolean(bool) | Signed(i64) | Unsigned(u64) | Real(f64) | Octets(Bytes)
 
-fn read_field(p: Plan, index: u64, row: Bytes, mut at: u64) -> Result[Decoded, std.codec.DecodeError] {
+fn read_field(p: Plan, index: u64, row: Bytes, mut at: u64) -> Result[Decoded,
+    std.codec.DecodeError] {
     if p.columns[index + 2].nullable {
         let tag_at = at
         let tag = std.codec.take_u32(row, mut at)?
@@ -148,7 +149,8 @@ fn read_field(p: Plan, index: u64, row: Bytes, mut at: u64) -> Result[Decoded, s
 }
 
 /// Append a row from the codec used to construct p. Includes the two system columns.
-pub fn shred(p: Plan, timestamp: i64, weight: u32, row: Bytes, mut w: parquet.Writer) -> Result[(), std.codec.DecodeError] {
+pub fn shred(p: Plan, timestamp: i64, weight: u32, row: Bytes, mut w: parquet.Writer) -> Result[(),
+    std.codec.DecodeError] {
     let mut at = 0u64
     let count = list.len(p.wire)
     let mut values: List[Decoded] = list.with_capacity(count)

@@ -51,7 +51,8 @@ pub opaque type Writer {
     notes: List[Note],
 }
 
-pub fn writer(take columns: List[Column], c: Compression, group_rows: u64) -> Result[Writer, Error] {
+pub fn writer(take columns: List[Column], c: Compression, group_rows: u64) -> Result[Writer,
+    Error] {
     let count = list.len(columns)
     if count == 0 {
         return Error(NoColumns)
@@ -73,7 +74,9 @@ pub fn writer(take columns: List[Column], c: Compression, group_rows: u64) -> Re
         let _ = map.insert(mut names, clone(col.name), true)
         list.push(mut pending, list.new())
     }
-    Ok(Writer(columns: take columns, compression: c, group_rows, pending: take pending, cursor: 0, pending_rows: 0, pending_bytes: 0, total_rows: 0, out: b"PAR1", groups: list.new(), notes: list.new()))
+    Ok(Writer(columns: take columns, compression: c, group_rows, pending: take pending, cursor: 0,
+        pending_rows: 0, pending_bytes: 0, total_rows: 0, out: b"PAR1", groups: list.new(),
+        notes: list.new()))
 }
 
 pub fn rows(w: Writer) -> u64 {

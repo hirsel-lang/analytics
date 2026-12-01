@@ -91,7 +91,8 @@ fn physical(k: Kind) -> u64 {
     }
 }
 
-fn page_header(mut out: Bytes, plain: u64, stored: u64, count: u64, is_dictionary: bool, encoding: u64) {
+fn page_header(mut out: Bytes, plain: u64, stored: u64, count: u64, is_dictionary: bool,
+    encoding: u64) {
     let mut prev = 0u8
     i32_field(mut out, mut prev, 1, if is_dictionary {
         2
@@ -239,7 +240,8 @@ fn row_group(mut out: Bytes, columns: List[Column], group: Group, compression: C
     end_struct(mut out)
 }
 
-fn footer(mut out: Bytes, columns: List[Column], groups: List[Group], compression: Compression, count: u64, notes: List[Note]) {
+fn footer(mut out: Bytes, columns: List[Column], groups: List[Group], compression: Compression,
+    count: u64, notes: List[Note]) {
     let mut prev = 0u8
     i32_field(mut out, mut prev, 1, 1)
     field(mut out, mut prev, 2, T_LIST)

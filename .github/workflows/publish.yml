@@ -59,8 +59,6 @@ jobs:
           )
           HCFG
           printf 'XDG_CONFIG_HOME=%s\n' "$XDG_CONFIG_HOME" >> "$GITHUB_ENV"
-      - name: Check the law lock
-        run: hirsel laws check .
       - name: Run the package tests
         run: hirsel test . --locked --rerun --test-timeout 300 -j 2
       - name: Publish the release

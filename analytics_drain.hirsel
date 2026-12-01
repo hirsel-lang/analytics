@@ -65,7 +65,8 @@ fn min_time(a: u64, b: u64) -> u64 {
     }
 }
 
-fn delivery(take bytes0: Bytes, key: String, clock: Clock, deadline: u64, mut totals: Stats, put: scoped fn(String, take Bytes) -> (Put, Bytes) waits) -> bool waits {
+fn delivery(take bytes0: Bytes, key: String, clock: Clock, deadline: u64, mut totals: Stats,
+    put: scoped fn(String, take Bytes) -> (Put, Bytes) waits) -> bool waits {
     let mut body = take bytes0
     let mut backoff = 100000000u64
     loop {
@@ -91,7 +92,8 @@ fn delivery(take bytes0: Bytes, key: String, clock: Clock, deadline: u64, mut to
     }
 }
 
-fn publish_file(d: Drain, mut state: Progress, put: scoped fn(String, take Bytes) -> (Put, Bytes) waits) waits {
+fn publish_file(d: Drain, mut state: Progress, put: scoped fn(String, take Bytes) -> (Put,
+    Bytes) waits) waits {
     let Some(take file) = replace(mut state.current, None) else {
         return
     }
@@ -117,8 +119,10 @@ fn publish_file(d: Drain, mut state: Progress, put: scoped fn(String, take Bytes
     file_note(mut w, "analytics.lost_weight", state.totals.lost_weight - before.lost_weight)
     let body = parquet.finish(take w)
     let n = list.len(body)
-    let deadline = min_time(state.stop_at, int.saturating_add(host.mono_ns(d.clock), d.flush_ms * 1000000))
-    if n <= d.file_bytes && index != 0xffffffffffffffff && delivery(take body, key, d.clock, deadline, mut state.totals, put) {
+    let deadline = min_time(state.stop_at, int.saturating_add(host.mono_ns(d.clock), d.flush_ms *
+        1000000))
+    if n <= d.file_bytes && index != 0xffffffffffffffff && delivery(take body, key, d.clock,
+        deadline, mut state.totals, put) {
         state.footer_watermark = snapshot
         state.totals.rows = int.saturating_add(state.totals.rows, count)
         state.totals.size_bytes = int.saturating_add(state.totals.size_bytes, n)
@@ -136,7 +140,8 @@ fn file_upper(columns: u64, group_rows: u64, count: u64, row_charge: u64) -> u64
     1024 + columns * 96 + groups * columns * 384 + row_charge
 }
 
-fn consume(d: Drain, mut state: Progress, batch: Batch, put: scoped fn(String, take Bytes) -> (Put, Bytes) waits) waits {
+fn consume(d: Drain, mut state: Progress, batch: Batch, put: scoped fn(String, take Bytes) -> (Put,
+    Bytes) waits) waits {
     let mut at = 0u64
     merge(mut state.totals, batch.delta)
     let columns = list.len(d.plan.columns)
@@ -145,7 +150,8 @@ fn consume(d: Drain, mut state: Progress, batch: Batch, put: scoped fn(String, t
         let hour = floor_hour(frame.time_us)
         let frame_charge = (frame.hi - frame.lo) * 2 + columns * 10
         let cut = if let Some(file) = state.current {
-            file.hour != hour || file_upper(columns, d.group_rows, parquet.rows(file.writer) + 1, file.row_charge + frame_charge) > d.file_bytes
+            file.hour != hour || file_upper(columns, d.group_rows, parquet.rows(file.writer) + 1,
+                file.row_charge + frame_charge) > d.file_bytes
         } else {
             false
         }
@@ -155,22 +161,26 @@ fn consume(d: Drain, mut state: Progress, batch: Batch, put: scoped fn(String, t
         let mut file = match replace(mut state.current, None) {
             Some(take current) => take current,
             None => FileState(
-                writer: result.unwrap(parquet.writer(clone(d.plan.columns), d.compression, d.group_rows)),
+                writer: result.unwrap(parquet.writer(clone(d.plan.columns), d.compression,
+                    d.group_rows)),
                 hour,
                 deadline: int.saturating_add(host.mono_ns(d.clock), d.flush_ms * 1000000),
                 row_charge: 0,
                 weight: 0,
             ),
         }
-        result.unwrap(plan.shred(d.plan, frame.time_us, frame.weight, list.slice(batch.body, frame.lo, frame.hi), mut file.writer))
+        result.unwrap(plan.shred(d.plan, frame.time_us, frame.weight, list.slice(batch.body,
+            frame.lo, frame.hi), mut file.writer))
         file.row_charge += frame_charge
         file.weight = int.saturating_add(file.weight, int.widen(frame.weight))
         state.current = Some(take file)
     }
 }
 
-pub fn drain(take d: Drain, put: scoped fn(String, take Bytes) -> (Put, Bytes) waits) -> Stats waits {
-    let mut state = Progress(current: None, totals: empty_stats(), footer_watermark: empty_stats(), seq: 0, stop_at: 0xffffffffffffffff)
+pub fn drain(take d: Drain, put: scoped fn(String, take Bytes) -> (Put, Bytes) waits) ->
+    Stats waits {
+    let mut state = Progress(current: None, totals: empty_stats(), footer_watermark: empty_stats(),
+        seq: 0, stop_at: 0xffffffffffffffff)
     loop {
         let expires = if let Some(file) = state.current {
             file.deadline

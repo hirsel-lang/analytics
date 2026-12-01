@@ -35,13 +35,17 @@ pub fn flat_codec_schema_with_exact_fixed_maximum() -> Result[(), String] {
     let Ok(p) = plan.of((std.codec.of() : std.codec.Codec[Good])) else {
         return Error("a fixed record with an optional integer and a timestamp must plan")
     }
-    if p.fixed != Some(19u64) || list.len(p.columns) != 6 || p.columns[0].name != "_time" || p.columns[1].name != "_sample_interval" || p.columns[3].kind != (Uint : parquet.Kind) || !p.columns[3].nullable || p.columns[4].kind != (Micros : parquet.Kind) || p.columns[4].nullable || p.columns[5].kind != Double {
+    if p.fixed != Some(19u64) || list.len(p.columns) != 6 || p.columns[0].name != "_time" ||
+        p.columns[1].name != "_sample_interval" || p.columns[3].kind != (Uint : parquet.Kind) ||
+        !p.columns[3].nullable || p.columns[4].kind != (Micros : parquet.Kind) ||
+        p.columns[4].nullable || p.columns[5].kind != Double {
         return Error("planned columns must preserve the named schema and maximum codec width")
     }
     let Ok(v) = plan.of((std.codec.of() : std.codec.Codec[Variable])) else {
         return Error("the planner must describe variable-width fields")
     }
-    if v.fixed != None || v.columns[2].kind != (Text : parquet.Kind) || v.columns[3].kind != (Blob : parquet.Kind) || !v.columns[3].nullable {
+    if v.fixed != None || v.columns[2].kind != (Text : parquet.Kind) || v.columns[3].kind !=
+        (Blob : parquet.Kind) || !v.columns[3].nullable {
         return Error("String and optional Bytes must be distinct variable columns")
     }
     match plan.of((std.codec.of() : std.codec.Codec[BadShape])) {

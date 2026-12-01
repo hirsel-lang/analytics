@@ -320,11 +320,16 @@ fn dictionary(values: List[Value], kind: Kind) -> Option[Dictionary] {
     Some(Dictionary(values: take indices, ids: take ids, size_bytes: dict_bytes, width))
 }
 
-fn write_page(mut out: Bytes, take payload: Bytes, count: u64, is_dictionary: bool, encoding: u64, compression: Compression) -> u64 {
+fn write_page(mut out: Bytes, take payload: Bytes, count: u64, is_dictionary: bool, encoding: u64,
+    compression: Compression) -> u64 {
     let plain = list.len(payload)
     let stored = match compression {
         Uncompressed => take payload,
-        Zstd(level) => std.zstd.encode(payload, level),
+        Zstd(level) => {
+            let mut packed: Bytes = list.new()
+            std.zstd.encode(mut packed, payload, level)
+            take packed
+        }
     }
     let before = list.len(out)
     page_header(mut out, plain, list.len(stored), count, is_dictionary, encoding)
@@ -333,7 +338,8 @@ fn write_page(mut out: Bytes, take payload: Bytes, count: u64, is_dictionary: bo
     header + plain
 }
 
-fn data_payload(column: Column, values: List[Value], d: Option[Dictionary], lo: u64, hi: u64) -> Bytes {
+fn data_payload(column: Column, values: List[Value], d: Option[Dictionary], lo: u64, hi: u64) ->
+    Bytes {
     let page = list.slice(values, lo, hi)
     let mut out: Bytes = list.new()
     if column.nullable {
@@ -442,7 +448,8 @@ fn extrema(kind: Kind, values: List[Value]) -> (u64, Option[Bytes], Option[Bytes
     (nulls, Some(bound_value(kind, values[lo], true)), Some(bound_value(kind, values[hi], false)))
 }
 
-fn encoded_page_size(column: Column, values: List[Value], d: Option[Dictionary], lo: u64, hi: u64) -> u64 {
+fn encoded_page_size(column: Column, values: List[Value], d: Option[Dictionary], lo: u64,
+    hi: u64) -> u64 {
     let page = list.slice(values, lo, hi)
     let mut size = 0u64
     if column.nullable {
@@ -474,7 +481,8 @@ fn encoded_page_size(column: Column, values: List[Value], d: Option[Dictionary],
     size
 }
 
-fn page_end(column: Column, values: List[Value], d: Option[Dictionary], lo: u64, count: u64) -> u64 {
+fn page_end(column: Column, values: List[Value], d: Option[Dictionary], lo: u64, count: u64) ->
+    u64 {
     if encoded_page_size(column, values, d, lo, count) <= PAGE_BYTES - 32 {
         return count
     }
@@ -497,7 +505,8 @@ fn page_end(column: Column, values: List[Value], d: Option[Dictionary], lo: u64,
     fit
 }
 
-fn write_chunk(mut out: Bytes, column: Column, values: List[Value], compression: Compression) -> Chunk {
+fn write_chunk(mut out: Bytes, column: Column, values: List[Value], compression: Compression) ->
+    Chunk {
     let start = list.len(out)
     let d = dictionary(values, column.kind)
     let mut plain_size = 0u64
@@ -510,7 +519,8 @@ fn write_chunk(mut out: Bytes, column: Column, values: List[Value], compression:
         }
         dict_at = Some(start)
         encoding = 8
-        plain_size += write_page(mut out, take size_bytes, list.len(dict.values), true, 0, compression)
+        plain_size += write_page(mut out, take size_bytes, list.len(dict.values), true, 0,
+            compression)
     }
     let data_at = list.len(out)
     let count = list.len(values)
@@ -522,5 +532,6 @@ fn write_chunk(mut out: Bytes, column: Column, values: List[Value], compression:
         lo = hi
     }
     let (nulls, take min, take max) = extrema(column.kind, values)
-    Chunk(data_at, dict_at, values: count, plain_size, stored_size: list.len(out) - start, nulls, min: take min, max: take max)
+    Chunk(data_at, dict_at, values: count, plain_size, stored_size: list.len(out) - start, nulls,
+        min: take min, max: take max)
 }
