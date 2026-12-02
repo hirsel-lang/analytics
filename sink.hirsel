@@ -19,17 +19,12 @@ fn same_object(mut client: std.object.Client, key: String, body: Bytes, deadline
     if before.size != size {
         return Fatal
     }
-    let mut expected = std.sha256.start()
-    std.sha256.add(mut expected, body, 0, size)
+    let expected = sha256.hash(body)
     let mut actual = std.sha256.start()
     let mut from = 0u64
     let mut scratch: Bytes = list.with_capacity(RANGE_BYTES)
     while from < size {
-        let to = from + if size - from < RANGE_BYTES {
-            size - from
-        } else {
-            RANGE_BYTES
-        }
+        let to = from + order.min(size - from, RANGE_BYTES)
         let (result, take block) = std.object.fetch_range(mut client, key, from, to, take scratch,
             deadline)
         scratch = take block
@@ -45,7 +40,7 @@ fn same_object(mut client: std.object.Client, key: String, body: Bytes, deadline
         list.truncate(mut scratch, 0)
         from = to
     }
-    if std.sha256.finish(expected) == std.sha256.finish(actual) {
+    if expected == std.sha256.finish(actual) {
         Stored
     } else {
         Fatal

@@ -4,14 +4,6 @@ const DICT_ENTRIES: u64 = 65536
 
 const SIGN: u64 = 0x8000000000000000
 
-fn le(mut out: Bytes, value: u64, width: u64) {
-    let mut v = value
-    for _ in 0u64 .. width {
-        list.push(mut out, int.truncate(v))
-        v >>= 8
-    }
-}
-
 fn value_size(kind: Kind, v: Value) -> u64 {
     match v {
         Null => 0,
@@ -24,13 +16,15 @@ fn value_size(kind: Kind, v: Value) -> u64 {
     }
 }
 
-fn scalar(mut out: Bytes, v: Value, width: u64, length: bool) {
+fn scalar(mut out: Bytes, v: Value, kind: Kind, length: bool) {
     match v {
         Null => (),
-        Bits(n) => le(mut out, n, width),
+        Bits(n) if kind == Bool => list.push(mut out, int.truncate(n)),
+        Bits(n) => list.put_word_le(mut out, n),
         Binary(b) => {
             if length {
-                le(mut out, list.len(b), 4)
+                let size: u32 = int.truncate(list.len(b))
+                list.put_word_le(mut out, size)
             }
             list.append(mut out, b)
         },
@@ -38,13 +32,8 @@ fn scalar(mut out: Bytes, v: Value, width: u64, length: bool) {
 }
 
 fn varint_size(value: u64) -> u64 {
-    let mut n = value
-    let mut size = 1u64
-    while n >= 128 {
-        size += 1
-        n >>= 7
-    }
-    size
+    let bits = 64 - int.leading_zeros(value)
+    int.widen(order.max(1, (bits + 6) / 7))
 }
 
 fn rle_value_width(width: u32) -> u64 {
@@ -75,7 +64,10 @@ fn cheaper_as_rle(count: u64, width: u32, pending: u64, final: bool) -> bool {
 
 fn write_rle(mut out: Bytes, value: u32, width: u32, count: u64) {
     varint(mut out, count << 1)
-    le(mut out, int.widen(value), rle_value_width(width))
+    for i in 0u64 .. rle_value_width(width) {
+        let shift: u32 = int.narrow(i * 8)
+        list.push(mut out, int.truncate(value >> shift))
+    }
 }
 
 fn write_packed(mut out: Bytes, xs: List[u32], start: u64, count: u64, width: u32) {
@@ -222,13 +214,10 @@ fn levels(mut out: Bytes, values: List[Value]) {
         })
     }
     let offset = list.len(out)
-    le(mut out, 0, 4)
+    list.put_word_le(mut out, 0u32)
     hybrid(mut out, presence, 1)
-    let mut n = list.len(out) - offset - 4
-    for i in offset .. offset + 4 {
-        out[i] = int.truncate(n)
-        n >>= 8
-    }
+    let size: u32 = int.narrow(list.len(out) - offset - 4)
+    list.set_word_le(mut out, offset, size)
 }
 
 fn booleans(mut out: Bytes, values: List[Value]) {
@@ -358,7 +347,7 @@ fn data_payload(column: Column, values: List[Value], d: Option[Dictionary], lo: 
         booleans(mut out, page)
     } else {
         for v in page {
-            scalar(mut out, v, 8, true)
+            scalar(mut out, v, column.kind, true)
         }
     }
     take out
@@ -405,20 +394,16 @@ fn bound_value(kind: Kind, v: Value, minimum: bool) -> Bytes {
     if kind == Double {
         if let Bits(n) = v {
             if n & 0x7fffffffffffffff == 0 {
-                le(mut out, if minimum {
+                list.put_word_le(mut out, if minimum {
                     SIGN
                 } else {
                     0
-                }, 8)
+                })
                 return take out
             }
         }
     }
-    scalar(mut out, v, if kind == Bool {
-        1
-    } else {
-        8
-    }, false)
+    scalar(mut out, v, kind, false)
     take out
 }
 
@@ -515,7 +500,7 @@ fn write_chunk(mut out: Bytes, column: Column, values: List[Value], compression:
     if let Some(dict) = d {
         let mut size_bytes: Bytes = list.with_capacity(dict.size_bytes)
         for i in dict.values {
-            scalar(mut size_bytes, values[i], 8, true)
+            scalar(mut size_bytes, values[i], column.kind, true)
         }
         dict_at = Some(start)
         encoding = 8

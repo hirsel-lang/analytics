@@ -183,7 +183,7 @@ pub fn finish(take w0: Writer) -> Bytes {
     footer(mut w.out, w.columns, w.groups, w.compression, w.total_rows, w.notes)
     let size = list.len(w.out) - start
     let size32: u32 = int.narrow(size)
-    le(mut w.out, int.widen(size32), 4)
+    list.put_word_le(mut w.out, size32)
     list.append(mut w.out, b"PAR1")
     replace(mut w.out, list.new())
 }

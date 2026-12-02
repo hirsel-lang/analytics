@@ -60,24 +60,17 @@ pub type Frame {
     hi: u64
 }
 
-fn patch(mut b: Bytes, at: u64, width: u64, n: u64) {
-    let mut bits = n
-    for i in at .. at + width {
-        b[i] = int.truncate(bits)
-        bits >>= 8
-    }
-}
-
 pub fn begin(mut b: Bytes, weight: u32, time_us: i64) -> u64 {
     let at = list.len(b)
-    list.fill(mut b, FRAME, 0)
-    patch(mut b, at + 4, 4, int.widen(weight))
-    patch(mut b, at + 8, 8, int.truncate(time_us))
+    std.codec.put_u32(mut b, 0)
+    std.codec.put_u32(mut b, weight)
+    std.codec.put_i64(mut b, time_us)
     at + FRAME
 }
 
 pub fn end(mut b: Bytes, at: u64) {
-    patch(mut b, at - FRAME, 4, list.len(b) - at)
+    let size: u32 = int.truncate(list.len(b) - at)
+    list.set_word_le(mut b, at - FRAME, size)
 }
 
 pub fn frame(b: Bytes, at: u64) -> Option[Frame] {
@@ -117,8 +110,7 @@ fn thin_with(mut b: Bytes, keep: scoped fn() -> bool) -> Thinned {
         } else if keep() {
             let len = f.hi - at
             list.copy_within(mut b, at, out, len)
-            let weight: u64 = int.widen(f.weight)
-            patch(mut b, out + 4, 4, weight << 1)
+            list.set_word_le(mut b, out + 4, f.weight << 1)
             out += len
         } else {
             sampled += 1
