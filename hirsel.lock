@@ -5,7 +5,14 @@ version = 2
 id = "hirsel.ai/analytics@1"
 version = "1.0.0"
 source = "member:."
-edges = ["hirsel.ai/s3@1", "std@1"]
+edges = ["hirsel.ai/bitpack@1", "hirsel.ai/s3@1", "std@1"]
+
+[[package]]
+id = "hirsel.ai/bitpack@1"
+version = "1.0.0"
+root = "sha256:fd8965f3285d418d92a77a72f13fec1166fd287a48ddbdaaf9a6a02c5b851416"
+source = "git:https://github.com/hirsel-lang/bitpack#0d14540a5197a5ca7c7786be5d10043b02a8585d"
+edges = ["std@1"]
 
 [[package]]
 id = "hirsel.ai/s3@1"

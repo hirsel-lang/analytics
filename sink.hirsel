@@ -25,8 +25,7 @@ fn same_object(mut client: s3.Client, key: String, body: Bytes, deadline: u64) -
     let mut scratch: Bytes = list.with_capacity(RANGE_BYTES)
     while from < size {
         let to = from + order.min(size - from, RANGE_BYTES)
-        let (result, take block) = s3.fetch_range(mut client, key, from, to, take scratch,
-            deadline)
+        let (result, take block) = s3.fetch_range(mut client, key, from, to, take scratch, deadline)
         scratch = take block
         match result {
             Ok(meta) => {

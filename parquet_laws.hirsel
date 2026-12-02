@@ -77,42 +77,28 @@ fn push_repeated_width_one(mut xs: List[u32], value: u32, count: u64) {
     }
 }
 
-fn read_hybrid_varint(raw: Bytes, mut at: u64) -> u64 {
-    let mut value = 0u64
-    let mut shift = 0u64
-    loop {
-        let byte: u64 = int.widen(raw[at])
-        at += 1
-        value |= (byte & 127u64) << shift
-        if byte & 128u64 == 0u64 {
-            return value
-        }
-        shift += 7
-    }
-}
-
 fn decode_hybrid_width_one(raw: Bytes, count: u64) -> List[u32] {
     let mut out: List[u32] = list.with_capacity(count)
-    let mut at = 0u64
+    let mut r = result.unwrap(bitpack.cursor(raw, 0, list.len(raw)))
     while list.len(out) < count {
-        let header = read_hybrid_varint(raw, mut at)
+        let header = result.unwrap(bitpack.take_uleb128(mut r, VARINT))
         if header & 1 == 0 {
             let run = header >> 1u64
-            let repeated: u64 = int.widen(raw[at])
+            let repeated_byte: u8 = result.unwrap(bitpack.take_le(mut r))
+            let repeated: u64 = int.widen(repeated_byte)
             let value: u32 = int.narrow(repeated & 1u64)
-            at += 1
             for _ in 0u64 .. run {
                 list.push(mut out, value)
             }
         } else {
             let groups = header >> 1u64
+            let packed = result.unwrap(bitpack.take_bytes(mut r, groups))
             for i in 0u64 .. groups * 8u64 {
                 if list.len(out) < count {
-                    let byte: u64 = int.widen(raw[at + i / 8u64])
+                    let byte: u64 = int.widen(packed[i / 8u64])
                     list.push(mut out, int.narrow((byte >> (i % 8u64)) & 1u64))
                 }
             }
-            at += groups
         }
     }
     take out

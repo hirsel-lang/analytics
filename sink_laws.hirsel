@@ -70,8 +70,8 @@ fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), 
         bucket: "bucket", prefix: "", style: Virtual)
     let credentials = std.cred.from_secret("AKIAIOSFODNN7EXAMPLE", signing_root(), "")
     let lanes = s3.LaneConfig(requested_lanes: 1, lane_bytes: 1048576)
-    let Ok(take opened) = s3.start_simulated(endpoint, tasks, take bucket, take credentials,
-        c, provide.random(7), lanes, 30000000000) else {
+    let Ok(take opened) = s3.start_simulated(endpoint, tasks, take bucket, take credentials, c,
+        provide.random(7), lanes, 30000000000) else {
         return Error("could not start simulated object client")
     }
     let mut client = take opened
@@ -92,8 +92,7 @@ fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), 
     let Fatal = mismatch else {
         return Error("same length conflicting object must refuse")
     }
-    let (actual, returned) = s3.fetch(mut client, key, list.with_capacity(70000),
-        30000000000)
+    let (actual, returned) = s3.fetch(mut client, key, list.with_capacity(70000), 30000000000)
     if let Ok(_) = actual {
         if list.len(returned) == 70000 && returned[69999] == 41 {
             return Ok(())

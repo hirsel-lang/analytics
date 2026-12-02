@@ -10,23 +10,16 @@ const T_LIST: u8 = 9
 
 const T_STRUCT: u8 = 12
 
+const VARINT: bitpack.VarintPolicy = bitpack.VarintPolicy(max_octets: 10,
+    max_value: 0xffffffffffffffffu64, minimal: false)
+
 fn varint(mut out: Bytes, value: u64) {
-    let mut n = value
-    while n >= 128 {
-        list.push(mut out, int.truncate((n & 127) | 128))
-        n >>= 7
-    }
-    list.push(mut out, int.truncate(n))
+    list.reserve(mut out, result.unwrap(bitpack.uleb128_len(value, VARINT)))
+    result.unwrap(bitpack.put_uleb128(mut out, value, VARINT))
 }
 
 fn zigzag(mut out: Bytes, n: i64) {
-    let bits: u64 = int.truncate(n)
-    let sign: u64 = if n < 0 {
-        0xffffffffffffffff
-    } else {
-        0
-    }
-    varint(mut out, (bits << 1) ^ sign)
+    varint(mut out, bitpack.zigzag_encode(n))
 }
 
 fn field(mut out: Bytes, mut prev: u8, id: u8, kind: u8) {

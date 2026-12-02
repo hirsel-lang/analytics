@@ -32,8 +32,7 @@ fn scalar(mut out: Bytes, v: Value, kind: Kind, length: bool) {
 }
 
 fn varint_size(value: u64) -> u64 {
-    let bits = 64 - int.leading_zeros(value)
-    int.widen(order.max(1, (bits + 6) / 7))
+    result.unwrap(bitpack.uleb128_len(value, VARINT))
 }
 
 fn rle_value_width(width: u32) -> u64 {
