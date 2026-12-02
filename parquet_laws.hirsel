@@ -32,16 +32,40 @@ pub fn zstd_levels_outside_the_encoder_domain_refuse_the_writer() -> Result[(), 
     Ok(())
 }
 
+// A Zstd page stores one zstd frame after its header, and that frame decodes to the
+// exact plain payload at every legal level. The payload repeats a 16-byte stride, so a
+// working encoder also stores fewer bytes than it was given.
+fn stride_payload() -> Bytes {
+    let mut payload: Bytes = list.new()
+    for i in 0u64 .. 512 {
+        list.push(mut payload, int.narrow(i % 16))
+    }
+    take payload
+}
+
 @test
-pub fn zstd_levels_one_through_nineteen_write_nonempty_groups() -> Result[(), String] {
+pub fn zstd_pages_decode_to_their_plain_payload() -> Result[(), String] {
+    let payload = stride_payload()
     for level in 1u64 .. 20 {
-        let mut w = result.unwrap(writer(one_column(), Zstd(int.narrow(level)), 4))
-        for i in 0u64 .. 4 {
-            push_u64(mut w, i)
+        let mut page: Bytes = list.new()
+        write_page(mut page, stride_payload(), 512, false, 0, Zstd(int.narrow(level)))
+        let mut at = 0u64
+        while at + 4 <= list.len(page) && list.slice(page, at, at + 4) != b"\x28\xb5\x2f\xfd" {
+            at += 1
         }
-        let body = finish(take w)
-        if list.len(body) <= 8 {
-            return Error("every legal Zstd level must write a nonempty group")
+        if at + 4 > list.len(page) {
+            return Error("a Zstd page must store a zstd frame")
+        }
+        if list.len(page) - at >= list.len(payload) {
+            return Error("a Zstd page must store fewer bytes than a repetitive payload")
+        }
+        let mut plain: Bytes = list.new()
+        if let Error(_) = std.zstd.decode(mut plain, list.slice(page, at, list.len(page)), 4096,
+            1 << 20) {
+            return Error("a Zstd page frame must decode")
+        }
+        if plain != payload {
+            return Error("a Zstd page frame must decode to its plain payload")
         }
     }
     Ok(())
