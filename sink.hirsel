@@ -1,6 +1,6 @@
 const RANGE_BYTES: u64 = 65536
 
-fn outcome(e: std.object.Error) -> analytics.Put {
+fn outcome(e: s3.Error) -> analytics.Put {
     match e {
         Retriable(_) => Retry,
         Uncertain(_) => Retry,
@@ -8,10 +8,10 @@ fn outcome(e: std.object.Error) -> analytics.Put {
     }
 }
 
-fn same_object(mut client: std.object.Client, key: String, body: Bytes, deadline: u64) ->
+fn same_object(mut client: s3.Client, key: String, body: Bytes, deadline: u64) ->
     analytics.Put waits {
-    let opening = std.object.opener(client)
-    let before = match std.object.stat(opening, key, deadline) {
+    let opening = s3.opener(client)
+    let before = match s3.stat(opening, key, deadline) {
         Ok(take meta) => take meta,
         Error(e) => return outcome(e),
     }
@@ -25,7 +25,7 @@ fn same_object(mut client: std.object.Client, key: String, body: Bytes, deadline
     let mut scratch: Bytes = list.with_capacity(RANGE_BYTES)
     while from < size {
         let to = from + order.min(size - from, RANGE_BYTES)
-        let (result, take block) = std.object.fetch_range(mut client, key, from, to, take scratch,
+        let (result, take block) = s3.fetch_range(mut client, key, from, to, take scratch,
             deadline)
         scratch = take block
         match result {
@@ -47,10 +47,10 @@ fn same_object(mut client: std.object.Client, key: String, body: Bytes, deadline
     }
 }
 
-pub fn to_object(mut client: std.object.Client, key: String, take body: Bytes, timeout_ms: u64) -> (
+pub fn to_object(mut client: s3.Client, key: String, take body: Bytes, timeout_ms: u64) -> (
     analytics.Put, Bytes) waits {
-    let deadline = std.object.deadline_after_ms(client, timeout_ms)
-    let (result, take returned) = std.object.store_no_clobber(mut client, key, take body, deadline)
+    let deadline = s3.deadline_after_ms(client, timeout_ms)
+    let (result, take returned) = s3.store_no_clobber(mut client, key, take body, deadline)
     let status: analytics.Put = match result {
         Ok(Created(_)) => Stored,
         Ok(Exists) => same_object(mut client, key, returned, deadline),
