@@ -161,16 +161,16 @@ fn consume(d: Drain, mut state: Progress, batch: Batch, put: scoped fn(String, t
         let mut file = match replace(mut state.current, None) {
             Some(take current) => take current,
             None => FileState(
-                writer: result.unwrap(parquet.writer(clone(d.plan.columns), d.compression,
-                    d.group_rows)),
+                writer: result.unwrap(
+                    parquet.writer(clone(d.plan.columns), d.compression, d.group_rows)),
                 hour,
                 deadline: int.saturating_add(host.mono_ns(d.clock), d.flush_ms * 1000000),
                 row_charge: 0,
                 weight: 0,
             ),
         }
-        result.unwrap(plan.shred(d.plan, frame.time_us, frame.weight, list.slice(batch.body,
-            frame.lo, frame.hi), mut file.writer))
+        result.unwrap(plan.shred(d.plan, frame.time_us, frame.weight,
+            list.slice(batch.body, frame.lo, frame.hi), mut file.writer))
         file.row_charge += frame_charge
         file.weight = int.saturating_add(file.weight, int.widen(frame.weight))
         state.current = Some(take file)

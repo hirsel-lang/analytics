@@ -23,7 +23,7 @@ fn one_column() -> List[Column] {
 
 @test
 pub fn zstd_levels_outside_the_encoder_domain_refuse_the_writer() -> Result[(), String] {
-    for level in[0u8, 20u8, 21u8, 22u8, 23u8] {
+    for level in [0u8, 20u8, 21u8, 22u8, 23u8] {
         match writer(one_column(), Zstd(level), 1) {
             Error(Level(refused)) if refused == level => (),
             _ => return Error("a Zstd level outside 1..=19 must return Level"),
@@ -118,7 +118,7 @@ fn same_width_one(actual: List[u32], expected: List[u32]) -> bool {
 
 @test
 pub fn hybrid_packs_or_repeats_at_the_eight_value_boundary() -> Result[(), String] {
-    for count in[7u64, 8u64, 9u64] {
+    for count in [7u64, 8u64, 9u64] {
         let mut input: List[u32] = list.new()
         push_repeated_width_one(mut input, 0, count)
         let mut encoded: Bytes = list.new()

@@ -36,7 +36,7 @@ fn sim_config() -> s3.sim.Config {
     let mut ips: List[Ip] = list.with_capacity(1)
     list.push(mut ips, address.ip)
     std.sim.net.resolve_as(mut network, "bucket.s3.test", take ips)
-    let raw: Inline[u8, 32] =[219, 184, 147, 172, 192, 16, 150, 73, 24, 241, 253, 67, 58, 221, 135,
+    let raw: Inline[u8, 32] = [219, 184, 147, 172, 192, 16, 150, 73, 24, 241, 253, 67, 58, 221, 135,
         199, 14, 139, 13, 182, 190, 48, 193, 251, 234, 254, 250, 94, 198, 186, 131, 120]
     let mut proof: Bytes = list.with_capacity(32)
     for i in 0u64 .. 32 {

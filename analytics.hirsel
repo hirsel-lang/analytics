@@ -263,10 +263,11 @@ pub fn handle[T: codec](mut t: Table[T]) -> Result[Handle[T], HandleError] {
         let back = option.unwrap(replace(mut t.returns[t.issued], None))
         Handle(state: HandleState(tx: channel.sender(t.tx), back: take back, index: t.issued,
             active: list.with_capacity(t.cfg.batch_bytes), spares: take spare,
-            sampler: sample.sampler(t.cfg.slots, t.cfg.budget, t.cfg.window_ms), rng: std.rand.new(
-            t.cfg.seed, t.issued), encoder: t.encoder, key: t.cfg.key, clock: t.clock, mono: t.mono,
-            wall: t.wall, room: t.width + sample.FRAME, flush_us: int.narrow(t.cfg.flush_ms * 1000),
-            started: None, delta: empty_stats(), closed: false))
+            sampler: sample.sampler(t.cfg.slots, t.cfg.budget, t.cfg.window_ms),
+            rng: std.rand.new(t.cfg.seed, t.issued), encoder: t.encoder, key: t.cfg.key,
+            clock: t.clock, mono: t.mono, wall: t.wall, room: t.width + sample.FRAME,
+            flush_us: int.narrow(t.cfg.flush_ms * 1000), started: None, delta: empty_stats(),
+            closed: false))
     }
     match built {
         Ok(Ok(take h)) => {

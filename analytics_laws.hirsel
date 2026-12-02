@@ -156,8 +156,8 @@ pub fn cancelled_producer_finalizes_without_waiting(tasks: Tasks) -> Result[(), 
     let h = result.unwrap(handle(mut owner))
     let (tx, rx): (Sender[()], Receiver[()]) = channel.new(1)
     let (hold, park): (Sender[()], Receiver[()]) = channel.new(1)
-    let mut worker = task.spawn(tasks, bytes 65536, Parked(producer: take h, ready: take tx,
-        park: take park), park_after_emit)
+    let mut worker = task.spawn(tasks, bytes 65536,
+        Parked(producer: take h, ready: take tx, park: take park), park_after_emit)
     result.unwrap(channel.receive(rx))
     task.cancel(mut worker)
     let cancelled = task.join(take worker)
@@ -178,7 +178,7 @@ pub fn cancelled_producer_finalizes_without_waiting(tasks: Tasks) -> Result[(), 
 @test
 pub fn zstd_levels_outside_the_encoder_domain_refuse_analytics() -> Result[(), String] {
     let (c, _) = provide.clock(0, 0)
-    for level in[0u8, 20u8, 21u8, 22u8, 23u8] {
+    for level in [0u8, 20u8, 21u8, 22u8, 23u8] {
         let mut config = spec("levels", 5, by_latency)
         config.compression = Zstd(level)
         if handle_bytes(config) != 0u64 || table_bytes(config) != 0u64 || drain_bytes(config) !=

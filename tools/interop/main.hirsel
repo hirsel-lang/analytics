@@ -1,5 +1,5 @@
 fn columns() -> List[analytics.parquet.Column] {
-    let descriptors =[
+    let descriptors = [
         analytics.parquet.Column(name: "event_us", kind: Micros, nullable: false),
         analytics.parquet.Column(name: "event_alt", kind: Micros, nullable: true),
         analytics.parquet.Column(name: "u", kind: Uint, nullable: false),
