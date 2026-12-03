@@ -1,34 +1,40 @@
-# hirsel.lock: written by hirsel; do not edit.
-version = 2
-
-[[package]]
-id = "hirsel.ai/analytics@1"
-version = "1.0.1"
-source = "member:."
-edges = ["hirsel.ai/bitpack@1", "hirsel.ai/s3@1", "std@1"]
-
-[[package]]
-id = "hirsel.ai/aws_sigv4@1"
-version = "1.0.0"
-root = "sha256:5ea699bda9694b417e0ba06d675cb8fd9b834f01cafc996da340643841405765"
-source = "via:hirsel.ai/s3@1"
-edges = ["std@1"]
-
-[[package]]
-id = "hirsel.ai/bitpack@1"
-version = "1.0.0"
-root = "sha256:fd8965f3285d418d92a77a72f13fec1166fd287a48ddbdaaf9a6a02c5b851416"
-source = "git:https://github.com/hirsel-lang/bitpack#0d14540a5197a5ca7c7786be5d10043b02a8585d"
-edges = ["std@1"]
-
-[[package]]
-id = "hirsel.ai/s3@1"
-version = "1.0.2"
-root = "sha256:c0915082c7a67fb8ed6d353610ac0c49692f1b79bdd6e836a36eb1af5ffaaee5"
-source = "git:https://github.com/hirsel-lang/s3#50d6bbc17caf6b318fc5397ab27e4daaba32364d"
-edges = ["hirsel.ai/aws_sigv4@1", "std@1"]
-
-[[package]]
-id = "std@1"
-source = "toolchain"
-edges = []
+// hirsel.lock: written by hirsel; do not edit.
+pkg_v1.Lock(
+    packages: [
+        ("hirsel.ai/analytics@1", LockRow(
+            kind: Member(
+                version: "1.0.2",
+                dir: ".",
+            ),
+            edges: ["hirsel.ai/bitpack@1", "hirsel.ai/s3@1", "std@1"],
+        )),
+        ("hirsel.ai/aws_sigv4@1", LockRow(
+            kind: Published(
+                version: "1.0.0",
+                root: "sha256:5ea699bda9694b417e0ba06d675cb8fd9b834f01cafc996da340643841405765",
+                source: Via("hirsel.ai/s3@1"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/bitpack@1", LockRow(
+            kind: Published(
+                version: "1.0.0",
+                root: "sha256:fd8965f3285d418d92a77a72f13fec1166fd287a48ddbdaaf9a6a02c5b851416",
+                source: Git(url: "https://github.com/hirsel-lang/bitpack", rev: "0d14540a5197a5ca7c7786be5d10043b02a8585d"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/s3@1", LockRow(
+            kind: Published(
+                version: "1.0.3",
+                root: "sha256:54f3929a4170d1c1dcb5749d110c2343ceb7b1189b69d2d53e17ab8a746114bb",
+                source: Git(url: "https://github.com/hirsel-lang/s3", rev: "59a7c1f005c4bcdaf5fadbb92f42155e7f770459"),
+            ),
+            edges: ["hirsel.ai/aws_sigv4@1", "std@1"],
+        )),
+        ("std@1", LockRow(
+            kind: Toolchain,
+            edges: [],
+        )),
+    ],
+)
