@@ -3,7 +3,7 @@ version = 2
 
 [[package]]
 id = "hirsel.ai/analytics@1"
-version = "1.0.0"
+version = "1.0.1"
 source = "member:."
 edges = ["hirsel.ai/bitpack@1", "hirsel.ai/s3@1", "std@1"]
 
@@ -23,9 +23,9 @@ edges = ["std@1"]
 
 [[package]]
 id = "hirsel.ai/s3@1"
-version = "1.0.0"
-root = "sha256:d28143523c578e613d1db7f6815b1108861d7dec119a9806fd61cb231569487e"
-source = "git:https://github.com/hirsel-lang/s3#3bb11c00c7bffabc5771460741bb9e8ab2154ae5"
+version = "1.0.2"
+root = "sha256:c0915082c7a67fb8ed6d353610ac0c49692f1b79bdd6e836a36eb1af5ffaaee5"
+source = "git:https://github.com/hirsel-lang/s3#50d6bbc17caf6b318fc5397ab27e4daaba32364d"
 edges = ["hirsel.ai/aws_sigv4@1", "std@1"]
 
 [[package]]
