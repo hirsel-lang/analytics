@@ -9,14 +9,11 @@ on:
 permissions:
   contents: read
 
-env:
-  HIRSEL_VERSION: v0.4.2-pre
-  HIRSEL_TARGET_ARCHIVE: hirsel-v0.4.2-pre-x86_64-unknown-linux-gnu.tar.gz
-  HIRSEL_TARGET_ARCHIVE_SHA256: 13c8f8901449d49c1cb628b9911444247d2eb418ab15bc5c08c4446557246272
-
 jobs:
   released-toolchain:
     uses: hirsel-lang/.github/.github/workflows/released-toolchain.yml@main
+    with:
+      package-allow: '{".":"Dir,Clock,Random"}'
 
   laws:
     runs-on: ubuntu-24.04
@@ -25,19 +22,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install the pinned Hirsel toolchain
-        run: |
-          set -eu
-          archive="$RUNNER_TEMP/$HIRSEL_TARGET_ARCHIVE"
-          prefix="$RUNNER_TEMP/hirsel"
-          curl --proto '=https' --tlsv1.2 -fsSL \
-            "https://github.com/hirsel-lang/hirsel/releases/download/$HIRSEL_VERSION/$HIRSEL_TARGET_ARCHIVE" \
-            -o "$archive"
-          printf '%s  %s\n' "$HIRSEL_TARGET_ARCHIVE_SHA256" "$archive" | sha256sum --check --strict -
-          mkdir "$prefix"
-          tar -xzf "$archive" -C "$prefix"
-          test -x "$prefix/hirsel"
-          echo "$prefix" >> "$GITHUB_PATH"
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@c0d19bc1976d1e777f43f163c7fe201866ac9b8c # v0.4.4-pre
+      - name: Fetch locked dependencies
+        run: hirsel fetch . --locked
       - name: Run the analytics laws
         run: |
           hirsel test . --locked --rerun --test-timeout 300
