@@ -1,33 +1,37 @@
 name: Package laws
+
 on:
   pull_request:
   push:
     branches: [main]
     tags: ['v*']
+  schedule:
+    - cron: '0 0 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-jobs:
-  released-toolchain:
-    uses: hirsel-lang/.github/.github/workflows/released-toolchain.yml@main
-    with:
-      package-allow: '{".":"Dir,Clock,Random"}'
+concurrency:
+  group: laws-${{ github.ref }}
+  cancel-in-progress: true
 
+jobs:
   laws:
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@main
+    with:
+      allow: '{".":"Dir,Clock,Random"}'
+
+  interop:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@c0d19bc1976d1e777f43f163c7fe201866ac9b8c # v0.4.4-pre
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@main
       - name: Fetch locked dependencies
         run: hirsel fetch . --locked
-      - name: Run the analytics laws
-        run: |
-          hirsel test . --locked --rerun --test-timeout 300
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
