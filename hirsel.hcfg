@@ -30,10 +30,10 @@ pkg_v1.Package(
         ("s3", Published(
             package: "hirsel.ai/s3",
             major: 1,
-            root: "sha256:5b1c0a6562ead605a4530204abc7cb4675bbd1bbcf27b8932e4d408bf147641e",
+            root: "sha256:ac9e3eef07e22084e8dbc27534013526b9974e80c706e8f5bfbb9003564e542a",
             locator: Git(
                 url: "https://github.com/hirsel-lang/s3",
-                rev: "1ff371078261e592c99b317aaf0beca1968b29f7",
+                rev: "5976ae058f3f13f0f5f8f09f62ae4817ef147d3a",
                 reference: None,
                 dir: None,
             ),

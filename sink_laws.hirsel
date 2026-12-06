@@ -62,7 +62,7 @@ fn object_plan() -> std.sim.world.Plan {
     }
     let mut streams: List[List[u64]] = list.with_capacity(1)
     list.push(mut streams, take words)
-    std.sim.world.plan_from(std.sim.world.Script(tail_seed: 7, streams: take streams), 0)
+    std.sim.world.plan_from(std.sim.world.Script(tail: Some(7), streams: take streams), 0)
 }
 
 fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), String] waits {
