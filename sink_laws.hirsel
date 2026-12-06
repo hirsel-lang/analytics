@@ -49,7 +49,7 @@ fn sim_config() -> s3.sim.Config {
     s3.sim.Config(address, cut: None, network: take network, after_resolve: None,
         credential: "AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request",
         signing_key: take signing_key, faults: take faults, holds: list.new(), exists_status: 412,
-        fragment_bytes: 4096, max_body: 262144)
+        fragment_bytes: 4096, max_body: 262144, protection: Protected)
 }
 
 fn object_plan() -> std.sim.world.Plan {
