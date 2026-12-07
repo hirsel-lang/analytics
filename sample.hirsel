@@ -15,11 +15,12 @@ pub fn admit(mut s: Sampler, key: u64, at: i64, word: u64) -> u32 {
     let mut level = 0u32
     if s.budget != 0 {
         let width: i64 = int.narrow(s.window_us)
-        let epoch = at / width - if at % width < 0 {
-            1
-        } else {
-            0
-        }
+        let epoch = at / width -
+            if at % width < 0 {
+                1
+            } else {
+                0
+            }
         let window: u32 = int.truncate(epoch)
         let index = key & (list.len(s.slots) - 1)
         let entry = s.slots[index]
@@ -122,9 +123,12 @@ fn thin_with(mut b: Bytes, keep: scoped fn() -> bool) -> Thinned {
 }
 
 pub fn thin(mut b: Bytes, mut rng: std.rand.Pcg) -> Thinned {
-    thin_with(mut b, scoped fn() -> bool {
-        std.rand.next(mut rng) & 1 == 0
-    })
+    thin_with(
+        mut b,
+        scoped fn() -> bool {
+            std.rand.next(mut rng) & 1 == 0
+        },
+    )
 }
 
 pub fn count(b: Bytes) -> (u64, u64) {

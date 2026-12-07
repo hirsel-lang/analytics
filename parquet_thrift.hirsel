@@ -10,8 +10,11 @@ const T_LIST: u8 = 9
 
 const T_STRUCT: u8 = 12
 
-const VARINT: bitpack.VarintPolicy = bitpack.VarintPolicy(max_octets: 10,
-    max_value: 0xffffffffffffffffu64, minimal: false)
+const VARINT: bitpack.VarintPolicy = bitpack.VarintPolicy(
+    max_octets: 10,
+    max_value: 0xffffffffffffffffu64,
+    minimal: false,
+)
 
 fn varint(mut out: Bytes, value: u64) {
     list.reserve(mut out, result.unwrap(bitpack.uleb128_len(value, VARINT)))
@@ -84,21 +87,37 @@ fn physical(k: Kind) -> u64 {
     }
 }
 
-fn page_header(mut out: Bytes, plain: u64, stored: u64, count: u64, is_dictionary: bool,
-    encoding: u64) {
+fn page_header(
+    mut out: Bytes,
+    plain: u64,
+    stored: u64,
+    count: u64,
+    is_dictionary: bool,
+    encoding: u64,
+) {
     let mut prev = 0u8
-    i32_field(mut out, mut prev, 1, if is_dictionary {
-        2
-    } else {
-        0
-    })
+    i32_field(
+        mut out,
+        mut prev,
+        1,
+        if is_dictionary {
+            2
+        } else {
+            0
+        },
+    )
     i32_field(mut out, mut prev, 2, plain)
     i32_field(mut out, mut prev, 3, stored)
-    field(mut out, mut prev, if is_dictionary {
-        7
-    } else {
-        5
-    }, T_STRUCT)
+    field(
+        mut out,
+        mut prev,
+        if is_dictionary {
+            7
+        } else {
+            5
+        },
+        T_STRUCT,
+    )
     let mut page = 0u8
     i32_field(mut out, mut page, 1, count)
     i32_field(mut out, mut page, 2, encoding)
@@ -128,11 +147,16 @@ fn logical(mut out: Bytes, mut parent: u8, k: Kind) {
     if k == Int || k == Uint {
         field(mut out, mut inner, 1, 3)
         list.push(mut out, 64)
-        field(mut out, mut inner, 2, if k == Int {
-            T_TRUE
-        } else {
-            2
-        })
+        field(
+            mut out,
+            mut inner,
+            2,
+            if k == Int {
+                T_TRUE
+            } else {
+                2
+            },
+        )
     } else if k == Micros {
         field(mut out, mut inner, 1, T_TRUE)
         field(mut out, mut inner, 2, T_STRUCT)
@@ -155,11 +179,16 @@ fn schema(mut out: Bytes, columns: List[Column]) {
     for col in columns {
         let mut leaf = 0u8
         i32_field(mut out, mut leaf, 1, physical(col.kind))
-        i32_field(mut out, mut leaf, 3, if col.nullable {
-            1
-        } else {
-            0
-        })
+        i32_field(
+            mut out,
+            mut leaf,
+            3,
+            if col.nullable {
+                1
+            } else {
+                0
+            },
+        )
         binary_field(mut out, mut leaf, 4, string.as_bytes(col.name))
         logical(mut out, mut leaf, col.kind)
         end_struct(mut out)
@@ -177,11 +206,17 @@ fn chunk_metadata(mut out: Bytes, col: Column, ck: Chunk, compression: Compressi
     field(mut out, mut prev, 3, T_STRUCT)
     let mut meta = 0u8
     i32_field(mut out, mut meta, 1, physical(col.kind))
-    list_field(mut out, mut meta, 2, if dict {
-        3
-    } else {
-        2
-    }, T_I32)
+    list_field(
+        mut out,
+        mut meta,
+        2,
+        if dict {
+            3
+        } else {
+            2
+        },
+        T_I32,
+    )
     zigzag(mut out, 0)
     zigzag(mut out, 3)
     if dict {
@@ -189,11 +224,16 @@ fn chunk_metadata(mut out: Bytes, col: Column, ck: Chunk, compression: Compressi
     }
     list_field(mut out, mut meta, 3, 1, T_BINARY)
     binary(mut out, string.as_bytes(col.name))
-    i32_field(mut out, mut meta, 4, if compression == Uncompressed {
-        0
-    } else {
-        6
-    })
+    i32_field(
+        mut out,
+        mut meta,
+        4,
+        if compression == Uncompressed {
+            0
+        } else {
+            6
+        },
+    )
     i64_field(mut out, mut meta, 5, ck.values)
     i64_field(mut out, mut meta, 6, ck.plain_size)
     i64_field(mut out, mut meta, 7, ck.stored_size)
@@ -233,8 +273,14 @@ fn row_group(mut out: Bytes, columns: List[Column], group: Group, compression: C
     end_struct(mut out)
 }
 
-fn footer(mut out: Bytes, columns: List[Column], groups: List[Group], compression: Compression,
-    count: u64, notes: List[Note]) {
+fn footer(
+    mut out: Bytes,
+    columns: List[Column],
+    groups: List[Group],
+    compression: Compression,
+    count: u64,
+    notes: List[Note],
+) {
     let mut prev = 0u8
     i32_field(mut out, mut prev, 1, 1)
     field(mut out, mut prev, 2, T_LIST)

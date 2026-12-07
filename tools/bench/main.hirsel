@@ -5,9 +5,13 @@ type Row: codec {
 const ROWS: u64 = 262144
 
 fn measure(c: Clock, stamped: bool) -> u64 {
-    let mut cfg = analytics.spec("bench", 12, fn(r: Row) -> u64 {
-        r.value
-    })
+    let mut cfg = analytics.spec(
+        "bench",
+        12,
+        fn(r: Row) -> u64 {
+            r.value
+        },
+    )
     cfg.handles = 1
     cfg.batch_bytes = 8388608
     cfg.slots = 1

@@ -60,8 +60,9 @@ pub fn zstd_pages_decode_to_their_plain_payload() -> Result[(), String] {
             return Error("a Zstd page must store fewer bytes than a repetitive payload")
         }
         let mut plain: Bytes = list.new()
-        if let Error(_) = std.zstd.decode(mut plain, list.slice(page, at, list.len(page)), 4096,
-            1 << 20) {
+        if let Error(
+            _,
+        ) = std.zstd.decode(mut plain, list.slice(page, at, list.len(page)), 4096, 1 << 20) {
             return Error("a Zstd page frame must decode")
         }
         if plain != payload {

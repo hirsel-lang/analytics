@@ -36,8 +36,43 @@ fn sim_config() -> s3.sim.Config {
     let mut ips: List[Ip] = list.with_capacity(1)
     list.push(mut ips, address.ip)
     std.sim.net.resolve_as(mut network, "bucket.s3.test", take ips)
-    let raw: Inline[u8, 32] = [219, 184, 147, 172, 192, 16, 150, 73, 24, 241, 253, 67, 58, 221, 135,
-        199, 14, 139, 13, 182, 190, 48, 193, 251, 234, 254, 250, 94, 198, 186, 131, 120]
+    let raw: Inline[
+        u8,
+        32,
+    ] = [
+        219,
+        184,
+        147,
+        172,
+        192,
+        16,
+        150,
+        73,
+        24,
+        241,
+        253,
+        67,
+        58,
+        221,
+        135,
+        199,
+        14,
+        139,
+        13,
+        182,
+        190,
+        48,
+        193,
+        251,
+        234,
+        254,
+        250,
+        94,
+        198,
+        186,
+        131,
+        120,
+    ]
     let mut proof: Bytes = list.with_capacity(32)
     for i in 0u64 .. 32 {
         list.push(mut proof, raw[i])
@@ -46,10 +81,20 @@ fn sim_config() -> s3.sim.Config {
     let mut faults: List[s3.sim.Fault] = list.with_capacity(2)
     list.push(mut faults, ResetAfterBody)
     list.push(mut faults, Clean)
-    s3.sim.Config(address, cut: None, network: take network, after_resolve: None,
+    s3.sim.Config(
+        address,
+        cut: None,
+        network: take network,
+        after_resolve: None,
         credential: "AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request",
-        signing_key: take signing_key, faults: take faults, holds: list.new(), exists_status: 412,
-        fragment_bytes: 4096, max_body: 262144, protection: Protected)
+        signing_key: take signing_key,
+        faults: take faults,
+        holds: list.new(),
+        exists_status: 412,
+        fragment_bytes: 4096,
+        max_body: 262144,
+        protection: Protected,
+    )
 }
 
 fn object_plan() -> std.sim.world.Plan {
@@ -66,12 +111,27 @@ fn object_plan() -> std.sim.world.Plan {
 }
 
 fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), String] waits {
-    let bucket = s3.Bucket(endpoint: "http://s3.test:8080", aws_region: "us-east-1",
-        bucket: "bucket", prefix: "", style: Virtual)
+    let bucket = s3.Bucket(
+        endpoint: "http://s3.test:8080",
+        aws_region: "us-east-1",
+        bucket: "bucket",
+        prefix: "",
+        style: Virtual,
+    )
     let credentials = std.cred.from_secret("AKIAIOSFODNN7EXAMPLE", signing_root(), "")
     let lanes = s3.LaneConfig(requested_lanes: 1, lane_bytes: 1048576)
-    let Ok(take opened) = s3.start_simulated(endpoint, tasks, take bucket, take credentials, c,
-        provide.random(7), lanes, 30000000000) else {
+    let Ok(
+        take opened,
+    ) = s3.start_simulated(
+        endpoint,
+        tasks,
+        take bucket,
+        take credentials,
+        c,
+        provide.random(7),
+        lanes,
+        30000000000,
+    ) else {
         return Error("could not start simulated object client")
     }
     let mut client = take opened
@@ -105,8 +165,10 @@ fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), 
 pub fn object_sink_reconciles_uncertain_put_by_digest(tasks: Tasks) -> Result[(), String] waits {
     let (take world, c) = std.sim.world.new(7, 0, 1369353600000)
     let driver = task.spawn(tasks, bytes 65536, take world, drive_time)
-    let (endpoint, take server) = s3.sim.start_service(tasks, sim_config(), object_plan(), c,
-        262144, 16777216)
+    let (
+        endpoint,
+        take server,
+    ) = s3.sim.start_service(tasks, sim_config(), object_plan(), c, 262144, 16777216)
     let checked = store_check(endpoint, tasks, c)
     let report = result.unwrap(task.join(take server))
     result.unwrap(task.join(take driver))
@@ -122,8 +184,9 @@ pub fn object_sink_reconciles_uncertain_put_by_digest(tasks: Tasks) -> Result[()
         }
         return Error(take detail)
     }
-    if list.len(report.requests) < 2 || report.requests[0].method != "PUT" ||
-        report.requests[1].method != "HEAD" {
+    if list.len(report.requests) < 2
+        || report.requests[0].method != "PUT"
+        || report.requests[1].method != "HEAD" {
         return Error("the reset must force s3 to reconcile the first PUT")
     }
     if map.len(report.objects) != 1 || report.writes != 1 {

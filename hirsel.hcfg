@@ -15,30 +15,36 @@ pkg_v1.Package(
         ("parquet_thrift.hirsel", "parquet"),
     ],
     dependencies: [
-        ("bitpack", Published(
-            package: "hirsel.ai/bitpack",
-            major: 1,
-            root: "sha256:fd8965f3285d418d92a77a72f13fec1166fd287a48ddbdaaf9a6a02c5b851416",
-            locator: Git(
-                url: "https://github.com/hirsel-lang/bitpack",
-                rev: "0d14540a5197a5ca7c7786be5d10043b02a8585d",
-                reference: None,
-                dir: None,
+        (
+            "bitpack",
+            Published(
+                package: "hirsel.ai/bitpack",
+                major: 1,
+                root: "sha256:fd8965f3285d418d92a77a72f13fec1166fd287a48ddbdaaf9a6a02c5b851416",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/bitpack",
+                    rev: "0d14540a5197a5ca7c7786be5d10043b02a8585d",
+                    reference: None,
+                    dir: None,
+                ),
+                authority: [],
             ),
-            authority: [],
-        )),
-        ("s3", Published(
-            package: "hirsel.ai/s3",
-            major: 1,
-            root: "sha256:f287ba788b5c605f2bf59139d75d6d9345e37f2dd74f5c962ebaa83c9e831a56",
-            locator: Git(
-                url: "https://github.com/hirsel-lang/s3",
-                rev: "0af74042065c14e158233811f213845d08a46bc1",
-                reference: None,
-                dir: None,
+        ),
+        (
+            "s3",
+            Published(
+                package: "hirsel.ai/s3",
+                major: 1,
+                root: "sha256:f287ba788b5c605f2bf59139d75d6d9345e37f2dd74f5c962ebaa83c9e831a56",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/s3",
+                    rev: "0af74042065c14e158233811f213845d08a46bc1",
+                    reference: None,
+                    dir: None,
+                ),
+                authority: [Net, Clock, Random, Tasks, Secret, Cred],
             ),
-            authority: [Net, Clock, Random, Tasks, Secret, Cred],
-        )),
+        ),
         ("std", Toolchain(package: "std", major: 1, authority: [])),
     ],
     tests: Some(Tests(

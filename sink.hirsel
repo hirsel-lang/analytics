@@ -8,8 +8,12 @@ fn outcome(e: s3.Error) -> analytics.Put {
     }
 }
 
-fn same_object(mut client: s3.Client, key: String, body: Bytes, deadline: u64) ->
-    analytics.Put waits {
+fn same_object(
+    mut client: s3.Client,
+    key: String,
+    body: Bytes,
+    deadline: u64,
+) -> analytics.Put waits {
     let opening = s3.opener(client)
     let before = match s3.stat(opening, key, deadline) {
         Ok(take meta) => take meta,
@@ -46,8 +50,12 @@ fn same_object(mut client: s3.Client, key: String, body: Bytes, deadline: u64) -
     }
 }
 
-pub fn to_object(mut client: s3.Client, key: String, take body: Bytes, timeout_ms: u64) -> (
-    analytics.Put, Bytes) waits {
+pub fn to_object(
+    mut client: s3.Client,
+    key: String,
+    take body: Bytes,
+    timeout_ms: u64,
+) -> (analytics.Put, Bytes) waits {
     let deadline = s3.deadline_after_ms(client, timeout_ms)
     let (result, take returned) = s3.store_no_clobber(mut client, key, take body, deadline)
     let status: analytics.Put = match result {
@@ -86,8 +94,12 @@ fn canonical(name: String, day: String, hour: String, basename: String) -> bool 
     let d = string.as_bytes(day)
     let h = string.as_bytes(hour)
     let f = string.as_bytes(basename)
-    if list.len(d) != 13 || list.slice(d, 0, 3) != b"dt=" || list.len(h) != 7 || list.slice(h, 0,
-        5) != b"hour=" || list.len(f) != 41 || list.slice(f, 33, 41) != b".parquet" {
+    if list.len(d) != 13
+        || list.slice(d, 0, 3) != b"dt="
+        || list.len(h) != 7
+        || list.slice(h, 0, 5) != b"hour="
+        || list.len(f) != 41
+        || list.slice(f, 33, 41) != b".parquet" {
         return false
     }
     for i in 3u64 .. 13 {
@@ -99,8 +111,10 @@ fn canonical(name: String, day: String, hour: String, basename: String) -> bool 
             return false
         }
     }
-    if !int.is_ascii_digit(h[5]) || !int.is_ascii_digit(h[6]) || h[5] > b'2' || h[5] == b'2' &&
-        h[6] > b'3' {
+    if !int.is_ascii_digit(h[5])
+        || !int.is_ascii_digit(h[6])
+        || h[5] > b'2'
+        || h[5] == b'2' && h[6] > b'3' {
         return false
     }
     for i in 0u64 .. 33 {
