@@ -318,12 +318,12 @@ fn write_page(
     count: u64,
     is_dictionary: bool,
     encoding: u64,
-    compression: Compression,
+    compression: PageCompression,
 ) -> u64 {
     let plain = list.len(payload)
     let stored = match compression {
-        Uncompressed => take payload,
-        Zstd(level) => {
+        PlainPages => take payload,
+        ZstdPages(level) => {
             let mut packed: Bytes = list.new()
             std.zstd.encode(mut packed, payload, level)
             take packed
@@ -524,7 +524,7 @@ fn write_chunk(
     mut out: Bytes,
     column: Column,
     values: List[Value],
-    compression: Compression,
+    compression: PageCompression,
 ) -> Chunk {
     let start = list.len(out)
     let d = dictionary(values, column.kind)

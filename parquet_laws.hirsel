@@ -17,7 +17,7 @@ pub fn compact_field_deltas_and_list_sizes() -> Result[(), String] {
 
 fn one_column() -> List[Column] {
     let mut columns: List[Column] = list.with_capacity(1)
-    list.push(mut columns, Column(name: "value", kind: Uint, nullable: false))
+    list.push(mut columns, Column(name: "value", kind: Blob, nullable: false))
     take columns
 }
 
@@ -46,26 +46,31 @@ fn stride_payload() -> Bytes {
 @test
 pub fn zstd_pages_decode_to_their_plain_payload() -> Result[(), String] {
     let payload = stride_payload()
+    // Parquet PLAIN BYTE_ARRAY starts with its four-byte little-endian length (512).
+    let mut expected = b"\x00\x02\x00\x00"
+    list.append(mut expected, payload)
     for level in 1u64 .. 20 {
-        let mut page: Bytes = list.new()
-        write_page(mut page, stride_payload(), 512, false, 0, Zstd(int.narrow(level)))
-        let mut at = 0u64
-        while at + 4 <= list.len(page) && list.slice(page, at, at + 4) != b"\x28\xb5\x2f\xfd" {
+        let mut w = result.unwrap(writer(one_column(), Zstd(int.narrow(level)), 1))
+        push_bytes(mut w, payload)
+        let file = finish(take w)
+        let trailer = list.len(file) - 8
+        let footer_len: u32 = list.word_le(file, trailer)
+        let end = trailer - int.widen(footer_len)
+        let mut at = 4u64
+        while at + 4 <= end && list.slice(file, at, at + 4) != b"\x28\xb5\x2f\xfd" {
             at += 1
         }
-        if at + 4 > list.len(page) {
+        if at + 4 > end {
             return Error("a Zstd page must store a zstd frame")
         }
-        if list.len(page) - at >= list.len(payload) {
+        if end - at >= list.len(expected) {
             return Error("a Zstd page must store fewer bytes than a repetitive payload")
         }
         let mut plain: Bytes = list.new()
-        if let Error(
-            _,
-        ) = std.zstd.decode(mut plain, list.slice(page, at, list.len(page)), 4096, 1 << 20) {
+        if let Error(_) = std.zstd.decode(mut plain, list.slice(file, at, end), 4096, 1 << 20) {
             return Error("a Zstd page frame must decode")
         }
-        if plain != payload {
+        if plain != expected {
             return Error("a Zstd page frame must decode to its plain payload")
         }
     }

@@ -8,9 +8,7 @@ pub type Column: send {
 
 pub type Compression: send + key = Uncompressed | Zstd(u8)
 
-pub fn legal_zstd_level(level: u8) -> bool {
-    level >= 1 && level <= 19
-}
+type PageCompression: key = PlainPages | ZstdPages(std.zstd.Level)
 
 pub type Error = NoColumns | DuplicateName(String) | Level(u8) | GroupRows
 
@@ -39,7 +37,7 @@ type Group {
 
 pub opaque type Writer {
     columns: List[Column],
-    compression: Compression,
+    compression: PageCompression,
     group_rows: u64,
     pending: List[List[Value]],
     cursor: u64,
@@ -63,10 +61,12 @@ pub fn writer(
     if group_rows == 0 || group_rows > 0x7fffffff {
         return Error(GroupRows)
     }
-    if let Zstd(level) = c {
-        if !legal_zstd_level(level) {
-            return Error(Level(level))
-        }
+    let compression = match c {
+        Uncompressed => PlainPages,
+        Zstd(level) => match std.zstd.checked_level(level) {
+            Some(checked) => ZstdPages(checked),
+            None => return Error(Level(level)),
+        },
     }
     let mut names: Map[String, bool] = map.new()
     let mut pending: List[List[Value]] = list.with_capacity(count)
@@ -79,7 +79,7 @@ pub fn writer(
     }
     Ok(Writer(
         columns: take columns,
-        compression: c,
+        compression,
         group_rows,
         pending: take pending,
         cursor: 0,

@@ -168,7 +168,7 @@ fn acceptable_name(name: String) -> bool {
 
 fn valid[T](s: Spec[T]) -> bool {
     if let Zstd(level) = s.compression {
-        if !parquet.legal_zstd_level(level) {
+        if let None = std.zstd.checked_level(level) {
             return false
         }
     }

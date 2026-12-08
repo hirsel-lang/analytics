@@ -195,7 +195,7 @@ fn schema(mut out: Bytes, columns: List[Column]) {
     }
 }
 
-fn chunk_metadata(mut out: Bytes, col: Column, ck: Chunk, compression: Compression) {
+fn chunk_metadata(mut out: Bytes, col: Column, ck: Chunk, compression: PageCompression) {
     let dict = if let Some(_) = ck.dict_at {
         true
     } else {
@@ -228,7 +228,7 @@ fn chunk_metadata(mut out: Bytes, col: Column, ck: Chunk, compression: Compressi
         mut out,
         mut meta,
         4,
-        if compression == Uncompressed {
+        if compression == PlainPages {
             0
         } else {
             6
@@ -255,7 +255,7 @@ fn chunk_metadata(mut out: Bytes, col: Column, ck: Chunk, compression: Compressi
     end_struct(mut out)
 }
 
-fn row_group(mut out: Bytes, columns: List[Column], group: Group, compression: Compression) {
+fn row_group(mut out: Bytes, columns: List[Column], group: Group, compression: PageCompression) {
     let mut prev = 0u8
     let count = list.len(columns)
     list_field(mut out, mut prev, 1, count, T_STRUCT)
@@ -277,7 +277,7 @@ fn footer(
     mut out: Bytes,
     columns: List[Column],
     groups: List[Group],
-    compression: Compression,
+    compression: PageCompression,
     count: u64,
     notes: List[Note],
 ) {
