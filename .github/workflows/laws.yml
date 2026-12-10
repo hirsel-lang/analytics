@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@c80739d56db14466115377517ea348059ed8fb93
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@cbd15b3df7f60fb5066086db27f07207b7040188
     with:
       allow: '{".":"Dir,Clock,Random"}'
 
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@9f1e88da356426563542c8826f11c91b276e7c18
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@cbd15b3df7f60fb5066086db27f07207b7040188
       - name: Fetch locked dependencies
         run: hirsel fetch . --locked
       - uses: actions/setup-python@v5
