@@ -1,3 +1,5 @@
+//! S3 and Store sink writers for batched analytics Parquet files.
+
 const RANGE_BYTES: u64 = 65536
 
 fn outcome(e: s3.Error) -> analytics.Put {

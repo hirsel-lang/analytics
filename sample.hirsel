@@ -1,3 +1,5 @@
+//! Deterministic reservoir and rate sampling for analytics events.
+
 pub type Sampler: send {
     slots: List[u64],
     budget: u32,

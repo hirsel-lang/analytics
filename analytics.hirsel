@@ -1,3 +1,5 @@
+//! Typed event analytics collection, buffering, and background draining to Parquet.
+
 pub type Micros: codec {
     unix_micros: i64
 }

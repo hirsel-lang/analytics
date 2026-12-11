@@ -1,3 +1,5 @@
+//! Pure-Hirsel Apache Parquet column, page, and Thrift metadata writer.
+
 pub type Kind: key = Bool | Int | Uint | Double | Text | Blob | Micros
 
 pub type Column: send {

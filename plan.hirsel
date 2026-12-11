@@ -1,3 +1,5 @@
+//! Analytics schema planning and field-type validation.
+
 pub type Refusal = Unsupported(String) | Reserved(String) | Empty | NotRecord
 
 pub type Plan: send {
