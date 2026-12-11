@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/analytics",
-    version: "1.0.6",
+    version: "1.0.7",
     min_hirsel: "0.5.0",
     description: Some("Typed event analytics and Parquet writing."),
     charge: ChargeV1,
@@ -35,10 +35,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/s3",
                 major: 1,
-                root: "sha256:9dbfb4a336c67d3a90c2af23158a4817b88500f63ea58ce945548a21348d1098",
+                root: "sha256:fd0a6b0fd6f66086d18f5b023f518642077c882a6ab86e58f63fb94efd1d819f",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/s3",
-                    rev: "36a1de587244906da1c4f9486c468cd12259fba7",
+                    rev: "471cd4018c682358ca71444e5d0fcfd66db79cfe",
                     reference: None,
                     dir: None,
                 ),
