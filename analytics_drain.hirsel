@@ -24,7 +24,7 @@ fn merge(mut dst: Stats, src: Stats) {
 
 fn file_note(mut w: parquet.Writer, take name: String, value: u64) {
     let mut text = string.new()
-    string.push_u64(mut text, value)
+    string.push(mut text, "\(value)")
     parquet.note(mut w, take name, take text)
 }
 
@@ -51,9 +51,9 @@ fn hour_name(name: String, hour: i64, seed: u64, seq: u64) -> Option[String] {
     string.push(mut key, "/hour=")
     std.string.push_uint(mut key, int.widen(std.time.hour(civil)), 10, 2, '0')
     string.push_char(mut key, '/')
-    std.hex.push_u64(mut key, seed)
+    string.push(mut key, "\(seed:016x)")
     string.push_char(mut key, '-')
-    std.hex.push_u64(mut key, seq)
+    string.push(mut key, "\(seq:016x)")
     string.push(mut key, ".parquet")
     Some(take key)
 }

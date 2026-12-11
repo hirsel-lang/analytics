@@ -47,9 +47,9 @@ pub fn main(c: Clock, out: Stdout) -> Result[(), Exit] waits {
             (measure(c, true), k)
         }
         let mut line = string.new()
-        string.push_u64(mut line, stamped)
+        string.push(mut line, "\(stamped)")
         string.push_char(mut line, ' ')
-        string.push_u64(mut line, explicit)
+        string.push(mut line, "\(explicit)")
         string.push_char(mut line, '\n')
         if let Error(_) = stdout.write(out, line) {
             return Error(Exit(status: 1))

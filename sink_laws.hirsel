@@ -177,12 +177,12 @@ pub fn object_sink_reconciles_uncertain_put_by_digest(tasks: Tasks) -> Result[()
     if let Error(message) = checked {
         let mut detail: String = clone(message)
         string.push(mut detail, " requests=")
-        string.push_u64(mut detail, list.len(report.requests))
+        string.push(mut detail, "\(list.len(report.requests))")
         for r in report.requests {
             string.push(mut detail, " method=")
             string.push(mut detail, r.method)
             string.push(mut detail, " status=")
-            string.push_u64(mut detail, int.widen(r.status))
+            string.push(mut detail, "\(r.status)")
         }
         return Error(take detail)
     }

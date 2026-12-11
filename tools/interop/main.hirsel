@@ -220,7 +220,7 @@ pub fn main(d: Dir) -> Result[(), Exit] waits {
     for level in 1u64 .. 20 {
         let mut name = string.new()
         string.push(mut name, "zstd-level-")
-        string.push_u64(mut name, level)
+        string.push(mut name, "\(level)")
         string.push(mut name, ".parquet")
         if let Error(_) = std.file.replace(d, name, make_zstd_level(level)) {
             return Error(Exit(status: 1))
