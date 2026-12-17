@@ -228,10 +228,9 @@ fn chunk_metadata(mut out: Bytes, col: Column, ck: Chunk, compression: PageCompr
         mut out,
         mut meta,
         4,
-        if compression == PlainPages {
-            0
-        } else {
-            6
+        match compression {
+            PlainPages => 0,
+            ZstdPages(_) => 6,
         },
     )
     i64_field(mut out, mut meta, 5, ck.values)

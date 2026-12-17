@@ -211,6 +211,9 @@ pub fn main(d: Dir) -> Result[(), Exit] waits {
     if let Error(_) = std.file.replace(d, "zstd.parquet", packed) {
         return Error(Exit(status: 1))
     }
+    if let Error(_) = std.file.replace(d, "zstd-wide-input.parquet", make(Zstd(19))) {
+        return Error(Exit(status: 1))
+    }
     if let Error(_) = std.file.replace(d, "hybrid.parquet", make_hybrid(Uncompressed)) {
         return Error(Exit(status: 1))
     }

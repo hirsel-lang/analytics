@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/analytics",
-    version: "1.0.8",
+    version: "1.0.9",
     min_hirsel: "0.5.0",
     description: Some("Typed event analytics and Parquet writing."),
     topics: Some(["analytics", "parquet", "events", "telemetry", "storage"]),

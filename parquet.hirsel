@@ -10,9 +10,9 @@ pub type Column: send {
 
 pub type Compression: send + key = Uncompressed | Zstd(u8)
 
-type PageCompression: key = PlainPages | ZstdPages(std.zstd.Level)
+type PageCompression = PlainPages | ZstdPages(std.zstd.Encoder)
 
-pub type Error = NoColumns | DuplicateName(String) | Level(u8) | GroupRows
+pub type Error = NoColumns | DuplicateName(String) | Level(u8) | GroupRows | EncoderCapacity
 
 type Value: key = Null | Bits(u64) | Binary(Bytes)
 
@@ -65,9 +65,13 @@ pub fn writer(
     }
     let compression = match c {
         Uncompressed => PlainPages,
-        Zstd(level) => match std.zstd.checked_level(level) {
-            Some(checked) => ZstdPages(checked),
-            None => return Error(Level(level)),
+        Zstd(level) => {
+            let Some(checked) = std.zstd.checked_level(level) else {
+                return Error(Level(level))
+            }
+            let profile = std.zstd.Profile(level: checked, window_log: 18, checksum: true)
+            let encoder = std.zstd.try_encoder(profile, 0x7fffffff) ?=> |_| EncoderCapacity
+            ZstdPages(take encoder)
         },
     }
     let mut names: Map[String, bool] = map.new()
@@ -81,7 +85,7 @@ pub fn writer(
     }
     Ok(Writer(
         columns: take columns,
-        compression,
+        compression: take compression,
         group_rows,
         pending: take pending,
         cursor: 0,
@@ -185,7 +189,7 @@ fn finish_group(mut w: Writer) {
     let n = list.len(w.columns)
     let mut chunks: List[Chunk] = list.with_capacity(n)
     for i in 0u64 .. n {
-        let chunk = write_chunk(mut w.out, w.columns[i], w.pending[i], w.compression)
+        let chunk = write_chunk(mut w.out, w.columns[i], w.pending[i], mut w.compression)
         list.push(mut chunks, take chunk)
         list.truncate(mut w.pending[i], 0)
     }

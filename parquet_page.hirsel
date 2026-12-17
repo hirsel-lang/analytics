@@ -318,14 +318,18 @@ fn write_page(
     count: u64,
     is_dictionary: bool,
     encoding: u64,
-    compression: PageCompression,
+    mut compression: PageCompression,
 ) -> u64 {
     let plain = list.len(payload)
     let stored = match compression {
         PlainPages => take payload,
-        ZstdPages(level) => {
-            let mut packed: Bytes = list.new()
-            std.zstd.encode(mut packed, payload, level)
+        ZstdPages(mut encoder) => {
+            // A raw Zstandard block adds three bytes per 128 KiB, plus frame overhead.
+            let limit = plain + 3 * ((plain + 131071) / 131072) + 32
+            let mut packed: Bytes = list.with_capacity(limit)
+            if let Over = std.zstd.encode_bounded(mut encoder, mut packed, payload, limit) {
+                fail("Zstandard frame exceeds its Parquet page bound")
+            }
             take packed
         }
     }
@@ -524,7 +528,7 @@ fn write_chunk(
     mut out: Bytes,
     column: Column,
     values: List[Value],
-    compression: PageCompression,
+    mut compression: PageCompression,
 ) -> Chunk {
     let start = list.len(out)
     let d = dictionary(values, column.kind)
@@ -544,7 +548,7 @@ fn write_chunk(
             list.len(dict.values),
             true,
             0,
-            compression,
+            mut compression,
         )
     }
     let data_at = list.len(out)
@@ -553,7 +557,7 @@ fn write_chunk(
     while lo < count {
         let hi = page_end(column, values, d, lo, count)
         let payload = data_payload(column, values, d, lo, hi)
-        plain_size += write_page(mut out, take payload, hi - lo, false, encoding, compression)
+        plain_size += write_page(mut out, take payload, hi - lo, false, encoding, mut compression)
         lo = hi
     }
     let (nulls, take min, take max) = extrema(column.kind, values)

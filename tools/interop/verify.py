@@ -135,6 +135,9 @@ def check_pages(path, compressed):
                 assert end <= footer_at
                 payload = data[position + header_len:end]
                 if compressed:
+                    frame = zstd.get_frame_parameters(payload)
+                    assert frame.has_checksum, (path, group_index, field.name)
+                    assert frame.window_size <= 1 << 18, (path, group_index, field.name)
                     payload = zstd.ZstdDecompressor().decompress(payload)
                 assert len(payload) == header[2]
                 uncompressed_chunk += header_len + len(payload)
@@ -346,9 +349,13 @@ def check_zstd_levels(root):
 if __name__ == "__main__":
     root = Path(sys.argv[1])
     files = {path.name for path in root.glob("*.parquet")}
-    assert files == {"plain.parquet", "zstd.parquet", "hybrid.parquet", "hybrid-zstd.parquet", *{f"zstd-level-{level}.parquet" for level in range(1, 20)}}, files
+    assert files == {
+        "plain.parquet", "zstd.parquet", "zstd-wide-input.parquet", "hybrid.parquet",
+        "hybrid-zstd.parquet", *{f"zstd-level-{level}.parquet" for level in range(1, 20)}
+    }, files
     verify(root / "plain.parquet", compressed=False)
     verify(root / "zstd.parquet", compressed=True)
+    verify(root / "zstd-wide-input.parquet", compressed=True)
     check_hybrid(root / "hybrid.parquet", compressed=False)
     check_hybrid(root / "hybrid-zstd.parquet", compressed=True)
     check_zstd_levels(root)
