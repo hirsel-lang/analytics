@@ -31,14 +31,14 @@ fn shape(s: std.codec.Schema, d: Bytes, at: u64) -> Option[(parquet.Kind, u64, u
     let op = d[at]
     match op {
         1 => Some((Bool, 1, op)),
-        3 => Some((Uint, 1, op)),
-        4 => Some((Uint, 2, op)),
-        5 => Some((Uint, 4, op)),
-        6 => Some((Uint, 8, op)),
-        7 => Some((Int, 1, op)),
-        8 => Some((Int, 2, op)),
-        9 => Some((Int, 4, op)),
-        10 => Some((Int, 8, op)),
+        3 => Some((Uint(64), 1, op)),
+        4 => Some((Uint(64), 2, op)),
+        5 => Some((Uint(64), 4, op)),
+        6 => Some((Uint(64), 8, op)),
+        7 => Some((Int(64), 1, op)),
+        8 => Some((Int(64), 2, op)),
+        9 => Some((Int(64), 4, op)),
+        10 => Some((Int(64), 8, op)),
         11 => Some((Double, 4, op)),
         12 => Some((Double, 8, op)),
         13 => Some((Text, 0, op)),
@@ -64,7 +64,10 @@ pub fn of[T: codec](c: std.codec.Codec[T]) -> Result[Plan, Refusal] {
     let mut columns: List[parquet.Column] = list.with_capacity(count + 2)
     let mut wire: List[u8] = list.with_capacity(count)
     list.push(mut columns, parquet.Column(name: "_time", kind: Micros, nullable: false))
-    list.push(mut columns, parquet.Column(name: "_sample_interval", kind: Uint, nullable: false))
+    list.push(
+        mut columns,
+        parquet.Column(name: "_sample_interval", kind: Uint(64), nullable: false),
+    )
     let mut at = 5u64
     let mut width = 0u64
     let mut variable = false

@@ -1,8 +1,8 @@
 pkg_v1.Package(
     name: "hirsel.ai/analytics",
-    version: "1.0.9",
+    version: "2.0.0",
     min_hirsel: "0.5.0",
-    description: Some("Typed event analytics and Parquet writing."),
+    description: Some("Typed event capture into partitioned Parquet files."),
     topics: Some(["analytics", "parquet", "events", "telemetry", "storage"]),
     charge: ChargeV1,
     sources: [
@@ -11,20 +11,17 @@ pkg_v1.Package(
         ("analytics.hirsel", "analytics"),
         ("analytics_drain.hirsel", "analytics"),
         ("sink.hirsel", "sink"),
-        ("parquet.hirsel", "parquet"),
-        ("parquet_page.hirsel", "parquet"),
-        ("parquet_thrift.hirsel", "parquet"),
     ],
     dependencies: [
         (
-            "bitpack",
+            "parquet",
             Published(
-                package: "hirsel.ai/bitpack",
+                package: "hirsel.ai/parquet",
                 major: 1,
-                root: "sha256:7769b6fbfc53a268f4d10aae89e7ba9e9e9b755396f04efecba3a11bf44be662",
+                root: "sha256:7211c606d5d5b910f24f54ccc25fbec8ddda130d807c3248b22b1887e4d6eea2",
                 locator: Git(
-                    url: "https://github.com/hirsel-lang/bitpack",
-                    rev: "82bd41f6ba36ab00f6061e5ea61afc8c9b6e8b13",
+                    url: "https://github.com/hirsel-lang/parquet",
+                    rev: "ad5c3937139bda65d08e2f7eaa66bc810598089f",
                     reference: None,
                     dir: None,
                 ),
@@ -50,7 +47,6 @@ pkg_v1.Package(
     ],
     tests: Some(Tests(
         sources: [
-            ("parquet_laws.hirsel", "parquet"),
             ("schema_laws.hirsel", "schema_laws"),
             ("sample_laws.hirsel", "sample"),
             ("analytics_laws.hirsel", "analytics"),

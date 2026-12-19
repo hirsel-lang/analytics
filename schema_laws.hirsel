@@ -39,7 +39,7 @@ pub fn flat_codec_schema_with_exact_fixed_maximum() -> Result[(), String] {
         || list.len(p.columns) != 6
         || p.columns[0].name != "_time"
         || p.columns[1].name != "_sample_interval"
-        || p.columns[3].kind != (Uint : parquet.Kind)
+        || p.columns[3].kind != (Uint(64) : parquet.Kind)
         || !p.columns[3].nullable
         || p.columns[4].kind != (Micros : parquet.Kind)
         || p.columns[4].nullable

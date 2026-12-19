@@ -6,7 +6,7 @@ pkg_v1.Package(
     sources: [("main.hirsel", "main")],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("analytics", Published(package: "hirsel.ai/analytics", major: 1,
+        ("analytics", Published(package: "hirsel.ai/analytics", major: 2,
             root: "@ANALYTICS_ROOT@", locator: Archive("analytics.hpkg"), authority: [Dir, Clock, Random])),
     ],
 )

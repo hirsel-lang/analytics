@@ -1,7 +1,8 @@
 # Hirsel analytics
 
-`hirsel.ai/analytics@1.0.0` captures typed events in per-task buffers and writes
-flat Parquet files. Read completed files with DuckDB or PyArrow.
+`hirsel.ai/analytics@2.0.0` captures typed events in per-task buffers and writes
+flat Parquet files through `hirsel.ai/parquet`. Read completed files with
+DuckDB, PyArrow or `hirsel.ai/parquet`.
 
 ## Capture and drain
 
@@ -80,12 +81,11 @@ columns, including optional values. Opening a producer with either returns
 `BoundedCodecUnavailable` on the pinned toolchain because its whole-value
 encoder cannot check an encoded length or write within a declared cap.
 
-The independent `analytics.parquet` module writes required or optional
-BOOLEAN, signed/unsigned INT64, UTC microsecond timestamps, DOUBLE, UTF-8 and
-binary columns. It emits V1 pages with PLAIN or dictionary encoding and an
-uncompressed or ZSTD body. Row-group statistics use logical ordering and
-preserve unsigned extrema and signed zero. A NaN contributes to the values but
-is excluded from the extrema. Large byte extrema are omitted in pairs.
+Each integer field is a signed or unsigned 64-bit column, `f32` widens to
+DOUBLE and `Micros` is a UTC microsecond timestamp. `hirsel.ai/parquet` writes
+the files. `compression` defaults to `Zstd(3)`. To choose another
+`parquet.Compression`, such as `Uncompressed`, depend on `hirsel.ai/parquet@1`
+directly.
 
 `analytics.sink.to_dir` creates and narrows the partition directories and
 atomically replaces the final basename. `analytics.sink.to_object` uses
@@ -124,6 +124,7 @@ tools/interop/emit.sh interop-out
 python -I tools/interop/verify.py interop-out
 ```
 
-The fixture builds a fresh consumer of the packed package. Both readers check
-its records and schema. The verifier also walks the Compact footer and page
-headers and decompresses ZSTD page bodies independently.
+The fixture captures typed rows through a fresh consumer of the packed
+package. Both readers check its values, schema, UTC partition and weighted SQL.
+`hirsel.ai/parquet` carries the format-level and interop checks for the files
+themselves.
