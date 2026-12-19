@@ -1,7 +1,7 @@
 pkg_v1.Package(
     name: "hirsel.ai/analytics",
     version: "2.0.0",
-    min_hirsel: "0.5.0",
+    min_hirsel: "0.5.1",
     description: Some("Typed event capture into partitioned Parquet files."),
     topics: Some(["analytics", "parquet", "events", "telemetry", "storage"]),
     charge: ChargeV1,
@@ -18,14 +18,14 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/parquet",
                 major: 1,
-                root: "sha256:7211c606d5d5b910f24f54ccc25fbec8ddda130d807c3248b22b1887e4d6eea2",
+                root: "sha256:cdfa960f79dd0d929106c5003dce8a061a8ab65720e78dab1d3feb489898aacd",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/parquet",
-                    rev: "ad5c3937139bda65d08e2f7eaa66bc810598089f",
+                    rev: "d989a3191ebb770a616bbec4bddbec84f4bf0250",
                     reference: None,
                     dir: None,
                 ),
-                authority: [],
+                authority: [Tasks],
             ),
         ),
         (
