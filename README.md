@@ -1,6 +1,6 @@
 # Hirsel analytics
 
-`hirsel.ai/analytics@2.0.0` captures typed events in per-task buffers and writes
+`hirsel.ai/analytics@3.0.0` captures typed events in per-task buffers and writes
 flat Parquet files through `hirsel.ai/parquet`. Read completed files with
 DuckDB, PyArrow or `hirsel.ai/parquet`.
 
@@ -41,8 +41,9 @@ A serving program moves each `Handle` into its emitting task and runs the
 `analytics.handle_bytes` prices the precharged handle, `table_bytes` prices the
 transport after schema planning, and `drain_bytes` gives the writer's suggested
 grant before any separate sink grants. An archive binding to this package
-requires the authority ceiling `[Dir, Clock, Random]`. The caller supplies any
-capabilities used by its entry point.
+covers the directory and S3 sinks and their dependencies. Declare the ceiling
+`[Dir, Clock, Random, Net, Tasks, Secret, Cred]`. Each program supplies only
+the capabilities used by its entry point.
 
 Use a distinct seed for each writer sharing a destination prefix. The drain
 writes `<name>/dt=YYYY-MM-DD/hour=HH/<seed>-<seq>.parquet`, with both numbers
@@ -84,13 +85,14 @@ encoder cannot check an encoded length or write within a declared cap.
 Each integer field is a signed or unsigned 64-bit column, `f32` widens to
 DOUBLE and `Micros` is a UTC microsecond timestamp. `hirsel.ai/parquet` writes
 the files. `compression` defaults to `Zstd(3)`. To choose another
-`parquet.Compression`, such as `Uncompressed`, depend on `hirsel.ai/parquet@1`
+`parquet.Compression`, such as `Uncompressed`, depend on `hirsel.ai/parquet@2`
 directly.
 
 `analytics.sink.to_dir` creates and narrows the partition directories and
 atomically replaces the final basename. `analytics.sink.to_object` uses
-conditional PUT. On `Exists` it checks length, a consistent ETag and a streamed
-SHA-256 digest before acknowledging. Keep the dataset prefix immutable.
+conditional PUT. On `Exists` it binds the size and strong ETag from HEAD,
+sends `If-Match` on every range and checks a streamed SHA-256 digest before
+acknowledging. Keep the dataset prefix immutable.
 
 ## Query sampled rows
 
@@ -116,8 +118,7 @@ meaning of an existing name stable.
 ## Verification
 
 ```sh
-hirsel test . --locked --rerun --test-timeout 300
-hirsel laws check .
+hirsel test . --all --locked --rerun --test-timeout 300 -j 2 --grant Tasks --grant Fs
 python -m pip install --require-hashes -r tools/interop/requirements.txt
 mkdir interop-out
 tools/interop/emit.sh interop-out
@@ -128,3 +129,16 @@ The fixture captures typed rows through a fresh consumer of the packed
 package. Both readers check its values, schema, UTC partition and weighted SQL.
 `hirsel.ai/parquet` carries the format-level and interop checks for the files
 themselves.
+
+The range law uploads `fixtures/events.parquet` to a simulated S3 bucket.
+PyArrow wrote four uncompressed groups with a 1 KiB payload per row between
+the projected columns. The law checks typed results against the full read,
+then matches each staged span to a conditional GET, its Content-Range and
+the returned bytes. Each query repeats on a warm cache without another GET.
+
+| Predicate | Rows | Cold GETs | Body bytes |
+|---|---:|---:|---:|
+| `id < 3` | 3 | 5 | 1,874 |
+| `value = 7` | 4 | 11 | 3,680 |
+| `id >= 0` | 128 | 11 | 3,680 |
+| `id >= 128` | 0 | 3 | 1,272 |

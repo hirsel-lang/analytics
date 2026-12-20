@@ -1,0 +1,216 @@
+// PyArrow 22 wrote fixtures/events.parquet without compression or dictionaries.
+// Its full read gives id = 0..127, value = id % 32, and 1024 copies of the
+// id byte between the two fields. Each group has 32 rows.
+type Hit: key + codec {
+    id: u64,
+    value: u64,
+}
+
+type Cache {
+    data: Bytes,
+    spans: parquet.Spans,
+}
+
+const DEADLINE: u64 = 30000000000
+
+// Stage only complete batches. The caller drops this revision's entire cache
+// on any error, including a failed precondition.
+fn stage(
+    o: s3.Opener,
+    revision: s3.Revision,
+    mut cache: Cache,
+    wanted: parquet.Spans,
+) -> Result[(), String] waits {
+    let mut missing: parquet.Spans = []
+    let mut requests: List[s3.GetRange] = []
+    for (lo, len) in wanted {
+        if !list.contains(cache.spans, (lo, len)) {
+            list.push(mut missing, (lo, len))
+            list.push(
+                mut requests,
+                s3.GetRange(
+                    key: "events.parquet",
+                    lo,
+                    hi: lo + len,
+                    revision,
+                    buffer: list.with_capacity(len),
+                    deadline: DEADLINE,
+                ),
+            )
+        }
+    }
+    if list.len(missing) == 0 {
+        return Ok(())
+    }
+    let parts = s3.read_ranges(o, take requests, 2)
+    if list.len(parts) != list.len(missing) {
+        return Error("incomplete range batch")
+    }
+    for i in 0u64 .. list.len(parts) {
+        let (lo, len) = missing[i]
+        let (Ok(meta), data) = parts[i] else {
+            return Error("range request failed")
+        }
+        let arrived = s3.revision(meta) ?=> |_| "no range validator"
+        if arrived != revision || list.len(data) != len {
+            return Error("wrong revision or bytes at \(lo) for \(len)")
+        }
+    }
+    for i in 0u64 .. list.len(parts) {
+        let (_, data) = parts[i]
+        list.append(mut cache.data, data)
+        list.push(mut cache.spans, missing[i])
+    }
+    Ok(())
+}
+
+fn open_remote(
+    o: s3.Opener,
+    revision: s3.Revision,
+    size: u64,
+    mut cache: Cache,
+) -> Result[parquet.File, String] waits {
+    for _ in 0u64 .. 3 {
+        let opening = parquet.open_staged(size, cache.data, cache.spans, parquet.limits())
+            ?=> |_| "invalid footer"
+        match opening {
+            Ready(take file) => return Ok(take file),
+            Need(spans) => stage(o, revision, mut cache, spans)?,
+        }
+    }
+    Error("footer requested more than two batches")
+}
+
+fn select_rows(
+    o: s3.Opener,
+    revision: s3.Revision,
+    size: u64,
+    mut cache: Cache,
+    pred: parquet.Pred,
+) -> Result[List[Hit], String] waits {
+    let f = open_remote(o, revision, size, mut cache)?
+    let r: parquet.Reader[Hit] = parquet.reader(f, Exact) ?=> |_| "binding"
+    let plan = parquet.plan(f, parquet.typed_query(r, None, Some(clone(pred)))) ?=> |_| "plan"
+    let mut rows: List[Hit] = []
+    for n in 0u64 .. list.len(plan.groups) {
+        let ranges = parquet.group_ranges(f, plan, n, parquet.limits()) ?=> |_| "ranges"
+        stage(o, revision, mut cache, ranges)?
+        let batch = parquet.read_rows(r, f, plan, n, cache.data, cache.spans, parquet.limits())
+            ?=> |_| "decode"
+        for take row in take batch {
+            list.push(mut rows, take row)
+        }
+    }
+    Ok(take rows)
+}
+
+fn scan(o: s3.Opener, source: Bytes) -> Result[(s3.ETag, parquet.Spans), String] waits {
+    let meta = s3.stat(o, "events.parquet", Latest, DEADLINE) ?=> |_| "HEAD"
+    if meta.size != list.len(source) {
+        return Error("wrong object size")
+    }
+    let pin = s3.revision(meta) ?=> |_| "missing strong ETag"
+    let predicates: List[
+        parquet.Pred,
+    ] = [
+        Lt("id", Unsigned(3)),
+        Eq("value", Unsigned(7)),
+        Ge("id", Unsigned(0)),
+        Ge("id", Unsigned(128)),
+    ]
+    let groups: List[u64] = [1, 4, 4, 0]
+    let mut fetched: parquet.Spans = []
+    for k in 0u64 .. list.len(predicates) {
+        let mut cache = Cache(data: [], spans: [])
+        let mut expected: List[Hit] = []
+        for id in 0u64 .. 128 {
+            if (k == 0 && id < 3) || (k == 1 && id % 32 == 7) || k == 2 {
+                list.push(mut expected, Hit(id, value: id % 32))
+            }
+        }
+        for pass in 0u64 .. 2 {
+            let got = select_rows(o, pin, meta.size, mut cache, predicates[k])?
+            if got != expected {
+                return Error("typed rows differ from full read for predicate \(k) pass \(pass)")
+            }
+            // PyArrow chunk sizes give the exact expected projection.
+            if list.len(cache.spans) != 3 + 2 * groups[k]
+                || list.len(cache.data) != 1272 + 602 * groups[k] {
+                return Error("unexpected range count or size for predicate \(k) pass \(pass)")
+            }
+        }
+        let mut at = 0u64
+        for (lo, len) in cache.spans {
+            if list.slice(cache.data, at, at + len) != list.slice(source, lo, lo + len) {
+                return Error("delivered bytes differ at \(lo) for \(len)")
+            }
+            list.push(mut fetched, (lo, len))
+            at += len
+        }
+    }
+    Ok((meta.etag, take fetched))
+}
+
+fn check_object(
+    endpoint: s3.sim.Endpoint,
+    tasks: Tasks,
+    c: Clock,
+    source: Bytes,
+) -> Result[(s3.ETag, parquet.Spans), String] waits {
+    let mut client = object_client(endpoint, tasks, c, 2)?
+    let (Ok(_), _) = s3.store(mut client, "events.parquet", clone(source), DEADLINE) else {
+        return Error("fixture upload")
+    }
+    scan(s3.opener(client), source)
+}
+
+@test
+pub fn pinned_parquet_ranges_match_full_read(tasks: Tasks, d: Dir) -> Result[(), String] waits {
+    let mut source: Bytes = []
+    std.file.read(d, mut source, "fixtures/events.parquet") ?=> |_| "missing PyArrow fixture"
+    let mut config = sim_config()
+    config.faults = [Clean]
+    let (take world, c) = std.sim.world.new(7, 0, 1369353600000)
+    let driver = task.spawn(tasks, bytes 65536, take world, drive_time)
+    let (
+        endpoint,
+        take server,
+    ) = s3.sim.start_service(tasks, take config, object_plan(), c, 262144, 16777216)
+    let checked = check_object(endpoint, tasks, c, source)
+    let report = result.unwrap(task.join(take server))
+    result.unwrap(task.join(take driver))
+    let (tag, spans) = checked?
+    if list.len(report.requests) != 2 + list.len(spans)
+        || report.requests[0].method != "PUT"
+        || report.requests[1].method != "HEAD" {
+        return Error("unexpected requests on cold or warm read")
+    }
+    // Concurrent lanes can arrive in either order. Consume each matching
+    // request once, including repeated spans across independent cold reads.
+    let mut seen: List[bool] = []
+    list.fill(mut seen, list.len(spans), false)
+    for i in 2u64 .. list.len(report.requests) {
+        let r = report.requests[i]
+        if r.method != "GET"
+            || r.status != 206
+            || !s3.strong_match(tag, string.as_bytes(r.if_match)) {
+            return Error("expected a conditional partial GET")
+        }
+        let mut found = false
+        for j in 0u64 .. list.len(spans) {
+            let (lo, len) = spans[j]
+            let hi = lo + len - 1
+            if !seen[j]
+                && r.range == "bytes=\(lo)-\(hi)"
+                && r.content_range == "bytes \(lo)-\(hi)/\(list.len(source))" {
+                seen[j] = true
+                found = true
+                break
+            }
+        }
+        if !found {
+            return Error("unexpected wire range \(r.range) or response \(r.content_range)")
+        }
+    }
+    Ok(())
+}

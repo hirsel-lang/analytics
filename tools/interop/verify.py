@@ -11,6 +11,22 @@ import pyarrow.parquet as pq
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
 
 
+def check_range_fixture():
+    path = Path(__file__).resolve().parents[2] / "fixtures/events.parquet"
+    file = pq.ParquetFile(path)
+    assert file.num_row_groups == 4 and file.metadata.serialized_size == 1260
+    rows = file.read().to_pylist()
+    assert rows == [
+        {"id": i, "payload": bytes([i]) * 1024, "value": i % 32}
+        for i in range(128)
+    ]
+    for n in range(4):
+        group = file.metadata.row_group(n)
+        assert group.num_rows == 32
+        assert [group.column(i).total_compressed_size for i in range(3)] == [301, 32919, 301]
+    print("range fixture: full read matches the typed rows and projected chunk sizes")
+
+
 def check_typed_capture(root):
     expected_path = root / "typed/dt=1969-12-31/hour=23"
     (path,) = list(expected_path.glob("*.parquet"))
@@ -48,4 +64,5 @@ def check_typed_capture(root):
 
 
 if __name__ == "__main__":
+    check_range_fixture()
     check_typed_capture(Path(sys.argv[1]))

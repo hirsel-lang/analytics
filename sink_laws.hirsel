@@ -26,7 +26,7 @@ fn drive_time(take world0: std.sim.world.World) waits {
     std.sim.world.run(mut world)
 }
 
-fn signing_root() -> Secret {
+fn signing_root() -> Secret[Bytes] {
     result.unwrap(secret.seal(b"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "kdf"))
 }
 
@@ -112,7 +112,12 @@ fn object_plan() -> std.sim.world.Plan {
     std.sim.world.plan_from(std.sim.world.Script(tail: Some(7), streams: take streams), 0)
 }
 
-fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), String] waits {
+fn object_client(
+    endpoint: s3.sim.Endpoint,
+    tasks: Tasks,
+    c: Clock,
+    width: u64,
+) -> Result[s3.Client, String] waits {
     let bucket = s3.Bucket(
         endpoint: "http://s3.test:8080",
         aws_region: "us-east-1",
@@ -121,7 +126,7 @@ fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), 
         style: Virtual,
     )
     let credentials = std.cred.from_secret("AKIAIOSFODNN7EXAMPLE", signing_root(), "")
-    let lanes = s3.LaneConfig(requested_lanes: 1, lane_bytes: 1048576)
+    let lanes = s3.LaneConfig(requested_lanes: width, lane_bytes: 1048576)
     let Ok(
         take opened,
     ) = s3.start_simulated(
@@ -136,7 +141,11 @@ fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), 
     ) else {
         return Error("could not start simulated object client")
     }
-    let mut client = take opened
+    Ok(take opened)
+}
+
+fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), String] waits {
+    let mut client = object_client(endpoint, tasks, c, 1)?
     let key = "requests/dt=2013-05-24/hour=00/0000000000000007-0000000000000000.parquet"
     let mut payload: Bytes = list.with_capacity(70000)
     list.fill(mut payload, 70000, 41)
@@ -190,6 +199,18 @@ pub fn object_sink_reconciles_uncertain_put_by_digest(tasks: Tasks) -> Result[()
         || report.requests[0].method != "PUT"
         || report.requests[1].method != "HEAD" {
         return Error("the reset must force s3 to reconcile the first PUT")
+    }
+    let mut ranges = 0u64
+    for r in report.requests {
+        if r.method == "GET" && r.range != "" {
+            if r.if_match == "" || r.status != 206 {
+                return Error("digest verification requires a pinned partial GET")
+            }
+            ranges += 1
+        }
+    }
+    if ranges < 4 {
+        return Error("both the matching and conflicting bodies must be read through the last byte")
     }
     if map.len(report.objects) != 1 || report.writes != 1 {
         return Error("retry must reconcile exactly one applied object write")

@@ -17,8 +17,7 @@ type Fixed: codec {
     optional: Option[u32],
 }
 
-fn fixed_capture(d: Dir) -> Result[(), Exit] waits {
-    let (c, _) = provide.clock(0, 0)
+fn fixed_capture(d: Dir, c: Clock) -> Result[(), Exit] waits {
     let mut cfg = analytics.spec(
         "typed",
         15,
@@ -72,6 +71,6 @@ fn fixed_capture(d: Dir) -> Result[(), Exit] waits {
     }
 }
 
-pub fn main(d: Dir) -> Result[(), Exit] waits {
-    fixed_capture(d)
+pub fn main(d: Dir, c: Clock) -> Result[(), Exit] waits {
+    fixed_capture(d, c)
 }

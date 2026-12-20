@@ -17,12 +17,15 @@ fn same_object(
     deadline: u64,
 ) -> analytics.Put waits {
     let opening = s3.opener(client)
-    let before = match s3.stat(opening, key, deadline) {
+    let before = match s3.stat(opening, key, Latest, deadline) {
         Ok(take meta) => take meta,
         Error(e) => return outcome(e),
     }
     let size = list.len(body)
     if before.size != size {
+        return Fatal
+    }
+    let Ok(revision) = s3.revision(before) else {
         return Fatal
     }
     let expected = sha256.hash(body)
@@ -31,7 +34,20 @@ fn same_object(
     let mut scratch: Bytes = list.with_capacity(RANGE_BYTES)
     while from < size {
         let to = from + order.min(size - from, RANGE_BYTES)
-        let (result, take block) = s3.fetch_range(mut client, key, from, to, take scratch, deadline)
+        let (
+            result,
+            take block,
+        ) = s3.fetch_range(
+            mut client,
+            s3.GetRange(
+                key: clone(key),
+                lo: from,
+                hi: to,
+                revision,
+                buffer: take scratch,
+                deadline,
+            ),
+        )
         scratch = take block
         match result {
             Ok(meta) => {
@@ -158,8 +174,10 @@ fn write_file(d: Dir, key: String, body: Bytes) -> analytics.Put waits {
     }
     match std.file.replace(directory, basename, body) {
         Ok(()) => Stored,
-        Error(Unsynced(_)) => Retry,
-        Error(_) => Fatal,
+        Error(e) => match e.primary {
+            Unsynced(_) => Retry,
+            NotReplaced(_) => Fatal,
+        },
     }
 }
 
