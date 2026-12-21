@@ -25,7 +25,7 @@ pkg_v1.Package(
                     reference: None,
                     dir: None,
                 ),
-                authority: [Tasks],
+                authority: [Dir, Tasks],
             ),
         ),
         (
