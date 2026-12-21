@@ -47,7 +47,7 @@ jobs:
       - name: Run the package tests
         run: hirsel test . --locked --rerun --test-timeout 300 -j 2
       - id: oidc
-        uses: hirsel-lang/.github/.github/actions/oidc-token-command@27f46e447df4de5ff3bb2d15158bbc16a187ea60
+        uses: hirsel-lang/.github/.github/actions/oidc-token-command@854e8e4ad0c50c3637567632d96903003c388132
         with:
           environment: release
       - name: Publish the release
