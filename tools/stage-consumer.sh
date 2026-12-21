@@ -15,7 +15,7 @@ stage_consumer() {
         printf '%s\n' "$packed" >&2
         return 1
     fi
-    sed "s/@ANALYTICS_ROOT@/$digest/" "$root/tools/$fixture/hirsel.hcfg.in" > "$scratch/hirsel.hcfg"
+    sed "s/@ANALYTICS_ROOT@/$digest/" "$root/tools/$fixture/hirsel.hdata.in" > "$scratch/hirsel.hdata"
     cp "$root/tools/$fixture/main.hirsel" "$scratch/"
     (cd -- "$scratch" && hirsel lock .)
 }

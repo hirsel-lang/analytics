@@ -24,7 +24,7 @@ jobs:
         run: |
           XDG_CONFIG_HOME="$RUNNER_TEMP/xdg-config"
           mkdir -p "$XDG_CONFIG_HOME/hirsel"
-          cat > "$XDG_CONFIG_HOME/hirsel/config.hcfg" <<'HCFG'
+          cat > "$XDG_CONFIG_HOME/hirsel/config.hdata" <<'HCFG'
           user_v1.Config(
               contexts: [],
               routes: [
