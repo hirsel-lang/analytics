@@ -1,3 +1,9 @@
 .hirsel-core/
 interop-out/
 __pycache__/
+/*.hpkg
+/*.pack
+/tools/*/*.hpkg
+/tools/*/*.pack
+/tools/*/hirsel.hdata
+/tools/*/hirsel.lock

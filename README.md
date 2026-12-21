@@ -119,9 +119,15 @@ meaning of an existing name stable.
 
 ```sh
 hirsel test . --all --locked --rerun --test-timeout 300 -j 2 --grant Tasks --grant Fs
+```
+
+The interop job in [laws.yml](.github/workflows/laws.yml) packs the package,
+stages `tools/interop` and `tools/bench` against that archive with the shared
+staging tool from `hirsel-lang/testing`, emits the fixture natively and checks
+it with the pinned readers:
+
+```sh
 python -m pip install --require-hashes -r tools/interop/requirements.txt
-mkdir interop-out
-tools/interop/emit.sh interop-out
 python -I tools/interop/verify.py interop-out
 ```
 

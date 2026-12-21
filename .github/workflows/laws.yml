@@ -27,19 +27,40 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@4c1aaa178ef5ca2d752575631d38dc0d44d7dcda
-      - name: Fetch locked dependencies
-        run: hirsel fetch . --locked
+      - uses: actions/checkout@v4
+        with:
+          repository: hirsel-lang/testing
+          ref: a03116dd644d646ed760ecc7628c8138886d3944
+          path: ci-testing
+          persist-credentials: false
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@a64703b894fa2256282d081223bb9d1bc986735d
+      - name: Build the shared staging tool
+        working-directory: ci-testing/tools/consumer
+        run: hirsel build . --frozen --grant LaunchDir=consumer -o check-tool
+      - name: Pack the archive and stage the interop and bench consumers
+        run: |
+          hirsel pack . --frozen -o analytics.hpkg > ANALYTICS.pack
+          for fixture in interop bench; do
+            cp analytics.hpkg ANALYTICS.pack "tools/$fixture/"
+            ./ci-testing/tools/consumer/check-tool --hirsel-dir=consumer "$GITHUB_WORKSPACE/tools/$fixture" -- stage ANALYTICS
+            hirsel lock "tools/$fixture"
+          done
+      - name: Build the bench
+        working-directory: tools/bench
+        run: hirsel build . --frozen --release --set build.root_limit=268435456 --grant Clock --grant Stdout -o bench
+      - name: Emit the interop fixture
+        working-directory: tools/interop
+        run: |
+          mkdir "$GITHUB_WORKSPACE/interop-out"
+          hirsel build . --frozen --set build.root_limit=268435456 --dir "$GITHUB_WORKSPACE/interop-out" --grant Clock -o emit
+          ./emit
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install independent readers
         run: python -m pip install --require-hashes -r tools/interop/requirements.txt
       - name: Verify emitted Parquet with DuckDB and PyArrow
-        run: |
-          mkdir interop-out
-          tools/interop/emit.sh interop-out
-          python -I tools/interop/verify.py interop-out
+        run: python -I tools/interop/verify.py interop-out
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
