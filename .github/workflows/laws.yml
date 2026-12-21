@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@605cb9eaa0bc31eec0e810d87d05810ca3bb9233
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@0c3a5a5568b6bbeeffea14ea87043e3092234e69
     with:
       allow: '{".":"Dir,Clock,Random"}'
       tests: . --grant Tasks --grant Fs
@@ -33,9 +33,9 @@ jobs:
           ref: a03116dd644d646ed760ecc7628c8138886d3944
           path: ci-testing
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@605cb9eaa0bc31eec0e810d87d05810ca3bb9233
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@0c3a5a5568b6bbeeffea14ea87043e3092234e69
       - id: store
-        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@605cb9eaa0bc31eec0e810d87d05810ca3bb9233
+        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@0c3a5a5568b6bbeeffea14ea87043e3092234e69
       - name: Build the shared staging tool
         working-directory: ci-testing/tools/consumer
         run: hirsel build . --frozen --grant LaunchDir=consumer -o check-tool
