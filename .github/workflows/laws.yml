@@ -17,8 +17,11 @@ jobs:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@92df2e6c97a36c79b483ebb8fa65a60a5d415e88
     with:
       allow: '{".":"Dir,Clock,Random"}'
-      tests: . --grant Tasks --grant Fs
-      floors: '{". --grant Tasks --grant Fs": 12}'
+      # A bound fixture replaces every test Dir, so the PyArrow fixture law runs alone.
+      tests: |
+        . --grant Tasks --grant Fs --fixture fixtures=fixtures --exact hirsel.ai/analytics@3/sink_laws/pinned_parquet_ranges_match_full_read
+        . --grant Tasks --grant Fs --filter /schema_laws/ --filter /sample/ --filter /analytics/ --filter /sink_laws/dir_sink --filter /sink_laws/object_sink
+      floors: '{". --grant Tasks --grant Fs --fixture fixtures=fixtures --exact hirsel.ai/analytics@3/sink_laws/pinned_parquet_ranges_match_full_read": 1, ". --grant Tasks --grant Fs --filter /schema_laws/ --filter /sample/ --filter /analytics/ --filter /sink_laws/dir_sink --filter /sink_laws/object_sink": 11}'
 
   interop:
     runs-on: ubuntu-24.04

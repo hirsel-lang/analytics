@@ -1,4 +1,5 @@
 // PyArrow 22 wrote fixtures/events.parquet without compression or dictionaries.
+// The laws bind that directory with `--fixture fixtures=fixtures`.
 // Its full read gives id = 0..127, value = id % 32, and 1024 copies of the
 // id byte between the two fields. Each group has 32 rows.
 type Hit: key + codec {
@@ -165,9 +166,12 @@ fn check_object(
 }
 
 @test
-pub fn pinned_parquet_ranges_match_full_read(tasks: Tasks, d: Dir) -> Result[(), String] waits {
+pub fn pinned_parquet_ranges_match_full_read(
+    tasks: Tasks,
+    fixtures: Dir,
+) -> Result[(), String] waits {
     let mut source: Bytes = []
-    std.file.read(d, mut source, "fixtures/events.parquet") ?=> |_| "missing PyArrow fixture"
+    std.file.read(fixtures, mut source, "events.parquet") ?=> |_| "missing PyArrow fixture"
     let mut config = sim_config()
     config.faults = [Clean]
     let (take world, c) = std.sim.world.new(7, 0, 1369353600000)
