@@ -84,15 +84,34 @@ pub fn to_object(
     (status, take returned)
 }
 
-fn subdirectory(d: Dir, name: String) -> Result[Dir, IoError] waits {
-    match std.dir.create_dir(d, name) {
+fn directory_in(d: Dir, parent: String, child: String) -> Result[(), IoError] waits {
+    match std.dir.create_dir(d, child) {
         Ok(()) => (),
         Error(Exists) => (),
         Error(err) => return Error(err),
     }
-    let child = std.dir.narrow(d, name)?
-    host.sync_dir(d)?
-    Ok(child)
+    host.sync_dir_at(d, parent)
+}
+
+// A Dir handle stays open until the run ends, so partitions are reached by path.
+fn partition(d: Dir, name: String, day: String, hour: String) -> Result[String, IoError] waits {
+    let date = "\(name)/\(day)"
+    let full = "\(date)/\(hour)"
+    directory_in(d, "", name)?
+    directory_in(d, name, date)?
+    directory_in(d, date, full)?
+    // Refuses a partition reached through a symbolic link.
+    host.sync_dir_at(d, full)?
+    Ok(take full)
+}
+
+fn write_synced(d: Dir, path: String, body: Bytes) -> Result[(), IoError] waits {
+    let mut f = host.open(d, path, Write)?
+    if let Error(e) = host.write(mut f, body) {
+        return Error(e.error)
+    }
+    host.sync(mut f)?
+    host.close(take f)
 }
 
 fn hex_byte(c: u8) -> bool {
@@ -163,21 +182,21 @@ fn write_file(d: Dir, key: String, body: Bytes) -> analytics.Put waits {
     if end != string.byte_len(key) + 1 || !canonical(name, day, hour, basename) {
         return Fatal
     }
-    let Ok(dataset) = subdirectory(d, name) else {
+    let Ok(directory) = partition(d, name, day, hour) else {
         return Fatal
     }
-    let Ok(date) = subdirectory(dataset, day) else {
+    let pending = "\(directory)/.hirsel-tmp-\(basename)"
+    let renamed = match write_synced(d, pending, body) {
+        Ok(()) => host.rename(d, pending, "\(directory)/\(basename)"),
+        Error(e) => Error(e),
+    }
+    if let Error(_) = renamed {
+        let _ = host.remove(d, pending)
         return Fatal
     }
-    let Ok(directory) = subdirectory(date, hour) else {
-        return Fatal
-    }
-    match std.file.replace(directory, basename, body) {
+    match host.sync_dir_at(d, directory) {
         Ok(()) => Stored,
-        Error(e) => match e.primary {
-            Unsynced(_) => Retry,
-            NotReplaced(_) => Fatal,
-        },
+        Error(_) => Retry,
     }
 }
 
