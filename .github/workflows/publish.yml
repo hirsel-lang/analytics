@@ -24,6 +24,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
+      - id: store
+        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
       - name: Configure the preview registry
         run: |
           XDG_CONFIG_HOME="$RUNNER_TEMP/xdg-config"
@@ -45,8 +47,8 @@ jobs:
           printf 'XDG_CONFIG_HOME=%s\n' "$XDG_CONFIG_HOME" >> "$GITHUB_ENV"
       - name: Run the package tests
         run: |
-          hirsel test . --all --frozen --package-store vendor --grant Tasks --grant Fs --fixture fixtures=fixtures --exact hirsel.ai/analytics@3/sink_laws/pinned_parquet_ranges_match_full_read --rerun --test-timeout 300 -j 2
-          hirsel test . --all --frozen --package-store vendor --grant Tasks --grant Fs --filter /schema_laws/ --filter /sample/ --filter /analytics/ --filter /sink_laws/dir_sink --filter /sink_laws/object_sink --filter /sink_laws/acknowledged_files --rerun --test-timeout 300 -j 2
+          hirsel test . --all --frozen --package-store "${{ steps.store.outputs.path }}" --grant Tasks --grant Fs --fixture fixtures=fixtures --exact hirsel.ai/analytics@3/sink_laws/pinned_parquet_ranges_match_full_read --rerun --test-timeout 300 -j 2
+          hirsel test . --all --frozen --package-store "${{ steps.store.outputs.path }}" --grant Tasks --grant Fs --filter /schema_laws/ --filter /sample/ --filter /analytics/ --filter /sink_laws/dir_sink --filter /sink_laws/object_sink --filter /sink_laws/acknowledged_files --rerun --test-timeout 300 -j 2
       - id: oidc
         uses: hirsel-lang/.github/.github/actions/oidc-token-command@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
         with:
@@ -58,7 +60,7 @@ jobs:
           OIDC_TOKEN_COMMAND: ${{ steps.oidc.outputs.token-command }}
           SOURCE_COMMIT: ${{ steps.oidc.outputs.source-commit }}
         run: |
-          hirsel publish --package-store vendor \
+          hirsel publish --package-store "${{ steps.store.outputs.path }}" \
             --oidc-subject "$OIDC_SUBJECT" \
             --oidc-context "$OIDC_CONTEXT" \
             --oidc-token-command "$OIDC_TOKEN_COMMAND" \

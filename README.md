@@ -91,11 +91,11 @@ directly.
 `analytics.sink.to_dir` creates the partition directories and atomically
 replaces the final basename, so a reused seed replaces the earlier file of the
 same name. It refuses a partition reached through a symbolic link.
-`analytics.sink.to_object` uses conditional PUT. On `Exists` it binds the size and strong ETag from HEAD,
-sends `If-Match` on every range and checks a streamed SHA-256 digest before
-acknowledging. An uncertain PUT is retried until the drain deadline. If it is
-still unresolved then, its rows count as lost although the object may exist.
-Keep the dataset prefix immutable.
+`analytics.sink.to_object` uses conditional PUT. On `Exists` it binds the size
+and strong ETag from HEAD, sends `If-Match` on every range and checks a
+streamed SHA-256 digest before acknowledging. An uncertain PUT is retried until
+the drain deadline. If it is still unresolved then, its rows count as lost
+although the object may exist. Keep the dataset prefix immutable.
 
 ## Query sampled rows
 
