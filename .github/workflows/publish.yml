@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@6eb7c7e284ce5b0409ceb2230f0654edc8355db8
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@bf44d0a19ff846c0a2dfbd813923d78e57371560
       - name: Configure the preview registry
         run: |
           XDG_CONFIG_HOME="$RUNNER_TEMP/xdg-config"
@@ -48,7 +48,7 @@ jobs:
           hirsel test . --all --frozen --package-store vendor --grant Tasks --grant Fs --fixture fixtures=fixtures --exact hirsel.ai/analytics@3/sink_laws/pinned_parquet_ranges_match_full_read --rerun --test-timeout 300 -j 2
           hirsel test . --all --frozen --package-store vendor --grant Tasks --grant Fs --filter /schema_laws/ --filter /sample/ --filter /analytics/ --filter /sink_laws/dir_sink --filter /sink_laws/object_sink --rerun --test-timeout 300 -j 2
       - id: oidc
-        uses: hirsel-lang/.github/.github/actions/oidc-token-command@6eb7c7e284ce5b0409ceb2230f0654edc8355db8
+        uses: hirsel-lang/.github/.github/actions/oidc-token-command@bf44d0a19ff846c0a2dfbd813923d78e57371560
         with:
           environment: release
       - name: Publish the release
