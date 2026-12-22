@@ -1,0 +1,234 @@
+// A capture onto a simulated disk that fails one operation and then loses power. The expected
+// rows come from `sent`, never from the files.
+
+type Visit: codec {
+    id: u64,
+}
+
+type Sent {
+    id: u64,
+    at_us: i64,
+}
+
+const HOUR_US: i64 = 3600000000
+
+// Three hours, a row that arrives an hour late, and one event sent twice.
+fn sent() -> List[Sent] {
+    [
+        Sent(id: 0, at_us: 5),
+        Sent(id: 1, at_us: HOUR_US - 1),
+        Sent(id: 2, at_us: HOUR_US),
+        Sent(id: 3, at_us: 7),
+        Sent(id: 4, at_us: 2 * HOUR_US + 9),
+        Sent(id: 4, at_us: 2 * HOUR_US + 9),
+    ]
+}
+
+type Disk: send {
+    image: std.sim.fs.Fs,
+    plan: std.sim.world.Plan,
+    port: core.Served[DirOp],
+    clock: Clock,
+}
+
+fn serve_disk(take job: Disk) -> std.sim.fs.Fs waits {
+    let Disk(image: take saved, plan: take decisions, port: take port, clock) = take job
+    let mut image = take saved
+    let mut plan = take decisions
+    std.sim.fs.serve(mut image, mut plan, clock, take port)
+    take image
+}
+
+type Capture {
+    stats: analytics.Stats,
+    stored: List[String],
+}
+
+fn capture(d: Dir, c: Clock) -> Capture waits {
+    let mut config = analytics.spec(
+        "visits",
+        7,
+        fn(v: Visit) -> u64 {
+            v.id
+        },
+    )
+    config.handles = 1
+    // One batch holds every row: nothing drains while the rows are emitted.
+    config.flush_ms = 14400000
+    let (take owner, take output) = result.unwrap(analytics.new(take config, c, std.codec.of()))
+    let mut table = take owner
+    {
+        let mut h = result.unwrap(analytics.handle(mut table))
+        for s in sent() {
+            analytics.emit_at(mut h, s.at_us, Visit(id: s.id))
+        }
+    }
+    analytics.stop(take table, 5000)
+    let mut stored: List[String] = list.new()
+    let stats = analytics.drain(
+        take output,
+        scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) waits {
+            let (put, take back) = sink.to_dir(d, key, take body)
+            if let Stored = put {
+                list.push(mut stored, clone(key))
+            }
+            (put, take back)
+        },
+    )
+    Capture(stats, stored: take stored)
+}
+
+// The (hour, id) of each row in one file, after checking its time against `sent`.
+fn file_rows(data: Bytes) -> Result[List[(i64, u64)], String] {
+    let l = parquet.limits()
+    let f = parquet.open(data, l) ?=> |_| "does not open"
+    let q = parquet.Query(columns: Some(["_time", "id"]), groups: None, filter: None)
+    let p = parquet.plan(f, q) ?=> |_| "lacks a column"
+    let mut out: List[(i64, u64)] = list.new()
+    for n in 0u64 .. list.len(p.groups) {
+        let b = parquet.read_group(f, p, n, data, [], l) ?=> |_| "does not read"
+        for r in 0u64 .. b.rows {
+            let (Signed(at), Unsigned(id)) = (b.columns[0][r], b.columns[1][r]) else {
+                return Error("has another column type")
+            }
+            let mut known = false
+            for s in sent() {
+                known = known || s.id == id && s.at_us == at
+            }
+            if !known {
+                return Error("holds id \(id) at \(at), which was not sent")
+            }
+            list.push(mut out, (at / HOUR_US, id))
+        }
+    }
+    Ok(take out)
+}
+
+fn check_disk(d: Dir, seen: Capture) -> Result[(), String] waits {
+    let mut names: List[String] = list.new()
+    let mut w = std.dir.walk(d, None)
+    loop {
+        match std.dir.next(mut w) {
+            Ok(Some(x)) => if string.ends_with(x.name, ".parquet") {
+                list.push(mut names, string.from(x.name))
+            },
+            Ok(None) => break,
+            Error(_) => return Error("the disk cannot be listed"),
+        }
+    }
+    let mut ids: List[u64] = list.new()
+    let mut acknowledged = 0u64
+    for name in names {
+        let mut data: Bytes = list.new()
+        if let Error(_) = std.file.read(d, mut data, name) {
+            return Error("\(name) cannot be read")
+        }
+        let rows = file_rows(data) ?=> |e| "\(name) \(e)"
+        for (hour, id) in rows {
+            if !string.starts_with(name, "visits/dt=1970-01-01/hour=0\(hour)/") {
+                return Error("\(name) holds a row of hour \(hour)")
+            }
+            list.push(mut ids, id)
+        }
+        if list.contains(seen.stored, name) {
+            acknowledged += list.len(rows)
+        }
+    }
+    for name in seen.stored {
+        if !list.contains(names, name) {
+            return Error("\(name) was acknowledged and is gone")
+        }
+    }
+    if acknowledged != seen.stats.rows {
+        return Error("\(acknowledged) acknowledged rows on disk, \(seen.stats.rows) reported")
+    }
+    for id in 0u64 .. 5 {
+        let mut copies = 0u64
+        for x in ids {
+            if x == id {
+                copies += 1
+            }
+        }
+        if copies
+            > if id == 4 {
+                2u64
+            } else {
+                1u64
+            } {
+            return Error("id \(id) is stored \(copies) times")
+        }
+    }
+    Ok(())
+}
+
+// Keeps every operation up to the cut, and every or no name change that no directory sync made
+// durable.
+fn cut(keep: bool) -> std.sim.world.Plan {
+    let names = if keep {
+        0x8000000000000000u64
+    } else {
+        0u64
+    }
+    std.sim.world.plan_from(
+        std.sim.world.Script(tail: None, streams: [[0xffffffffffffffffu64, names]]),
+        0,
+    )
+}
+
+fn sweep(tasks: Tasks, c: Clock) -> Result[(), String] waits {
+    let mut lost = 0u64
+    let mut retried = 0u64
+    let mut site = 0u64
+    loop {
+        let mut plan = std.sim.world.plan(site)
+        std.sim.world.script(mut plan, site, Eio)
+        let (d, port) = provide.dir(bytes 65536)
+        let disk = task.spawn(
+            tasks,
+            bytes 4194304,
+            Disk(image: std.sim.fs.new(), plan: take plan, port: take port, clock: c),
+            serve_disk,
+        )
+        let seen = capture(d, c)
+        let s = seen.stats
+        if s.seen != 6 || s.rows + s.lost_rows != 6 {
+            return Error(
+                "operation \(site): \(s.rows) stored, \(s.lost_rows) lost of \(s.seen) rows",
+            )
+        }
+        drop(take d)
+        let image = task.join(take disk) ?=> |_| "the disk task failed"
+        for keep in [false, true] {
+            let mut after = clone(image)
+            let mut decisions = cut(keep)
+            std.sim.fs.crash(mut after, mut decisions)
+            let (again, take server) = std.sim.fs.mount(tasks, c, take after, 65536, bytes 4194304)
+            check_disk(again, seen) ?=> |e| "operation \(site): \(e)"
+            drop(take again)
+            let _ = task.join(take server)
+        }
+        lost += s.lost_rows
+        retried += s.put_retries
+        if s.lost_rows == 0 && s.put_retries == 0 {
+            // No operation is left to fail.
+            break
+        }
+        site += 1
+    }
+    if lost == 0 || retried == 0 {
+        return Error("the sweep of \(site) operations lost \(lost) rows and retried \(retried)")
+    }
+    Ok(())
+}
+
+@test
+pub fn acknowledged_files_survive_disk_failure_and_power_loss(
+    tasks: Tasks,
+) -> Result[(), String] waits {
+    let (take world, c) = std.sim.world.new(11, 0, 0)
+    let mut driver = task.spawn(tasks, bytes 65536, take world, std.sim.world.drive_until_cancelled)
+    let checked = sweep(tasks, c)
+    task.cancel(mut driver)
+    let _ = task.join(take driver)
+    checked
+}

@@ -71,6 +71,84 @@ fn fixed_capture(d: Dir, c: Clock) -> Result[(), Exit] waits {
     }
 }
 
+type Event: codec {
+    id: u64,
+    noise: u64,
+}
+
+const EVENTS: u64 = 20000
+
+const START_US: i64 = 1709168400000000
+
+// Knuth's MMIX multiplier over the row number: verify.py computes the same words.
+fn noise(i: u64) -> u64 {
+    int.wrapping_mul(i + 1, 6364136223846793005)
+}
+
+// Thirty hours that cross 29 February. Each hundredth event is three hours late, and each
+// tenth is sent again after the last one.
+fn at(i: u64) -> i64 {
+    let late = if i % 100 == 99 {
+        10800000000
+    } else {
+        0
+    }
+    START_US + int.narrow(i * 5400000) - late
+}
+
+fn events(
+    c: Clock,
+    take name: String,
+    put: scoped fn(String, take Bytes) -> (analytics.Put, Bytes) waits,
+) -> analytics.Stats waits {
+    let mut cfg = analytics.spec(
+        take name,
+        29,
+        fn(e: Event) -> u64 {
+            e.id
+        },
+    )
+    cfg.handles = 1
+    cfg.batch_bytes = 8388608
+    cfg.flush_ms = 172800000
+    cfg.group_rows = 256
+    let (take owner, take writer) = result.unwrap(analytics.new(take cfg, c, std.codec.of()))
+    let mut table = take owner
+    {
+        let mut producer = result.unwrap(analytics.handle(mut table))
+        for i in 0u64 .. EVENTS {
+            analytics.emit_at(mut producer, at(i), Event(id: i, noise: noise(i)))
+        }
+        for k in 0u64 .. EVENTS / 10 {
+            let i = k * 10
+            analytics.emit_at(mut producer, at(i), Event(id: i, noise: noise(i)))
+        }
+    }
+    analytics.stop(take table, 0)
+    analytics.drain(take writer, put)
+}
+
 pub fn main(d: Dir, c: Clock) -> Result[(), Exit] waits {
-    fixed_capture(d, c)
+    fixed_capture(d, c)?
+    let whole = events(
+        c,
+        "events",
+        scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) waits {
+            analytics.sink.to_dir(d, key, take body)
+        },
+    )
+    // The caller mounts a volume at `full` that is too small for the same capture.
+    let full = std.dir.narrow(d, "full") ?=> |_| Exit(status: 1)
+    let short = events(
+        c,
+        "events",
+        scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) waits {
+            analytics.sink.to_dir(full, key, take body)
+        },
+    )
+    let report = "\(whole.rows) \(whole.lost_rows) \(whole.files)\n\(short.rows) \(short.lost_rows) \(short.files)\n"
+    match std.file.replace(d, "stats", string.as_bytes(report)) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Exit(status: 1)),
+    }
 }

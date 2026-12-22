@@ -88,11 +88,14 @@ the files. `compression` defaults to `Zstd(3)`. To choose another
 `parquet.Compression`, such as `Uncompressed`, depend on `hirsel.ai/parquet@2`
 directly.
 
-`analytics.sink.to_dir` creates and narrows the partition directories and
-atomically replaces the final basename. `analytics.sink.to_object` uses
-conditional PUT. On `Exists` it binds the size and strong ETag from HEAD,
+`analytics.sink.to_dir` creates the partition directories and atomically
+replaces the final basename, so a reused seed replaces the earlier file of the
+same name. It refuses a partition reached through a symbolic link.
+`analytics.sink.to_object` uses conditional PUT. On `Exists` it binds the size and strong ETag from HEAD,
 sends `If-Match` on every range and checks a streamed SHA-256 digest before
-acknowledging. Keep the dataset prefix immutable.
+acknowledging. An uncertain PUT is retried until the drain deadline. If it is
+still unresolved then, its rows count as lost although the object may exist.
+Keep the dataset prefix immutable.
 
 ## Query sampled rows
 
@@ -133,6 +136,15 @@ python -I tools/interop/verify.py interop-out
 
 The fixture captures typed rows through a fresh consumer of the packed
 package. Both readers check its values, schema, UTC partition and weighted SQL.
+A second capture sends 22,000 events over thirty hours, some three hours late
+and some twice, into more files than the process may hold handles. The third
+sends them to a 512 KB volume at `interop-out/full`, which fills. `verify.py`
+derives every row from the same formulas and checks that each acknowledged file
+is whole and that stored and lost rows add up to those sent.
+
+The disk law fails each operation of a small capture in turn, then cuts power.
+Every acknowledged file must still be present and complete.
+
 `hirsel.ai/parquet` carries the format-level and interop checks for the files
 themselves.
 

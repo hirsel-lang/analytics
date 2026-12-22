@@ -18,10 +18,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/parquet",
                 major: 2,
-                root: "sha256:ac0ce17aded8df82283489966a337d04d4fac82a8f682ec2b9175231c27326aa",
+                root: "sha256:46625311bc3ed4599b94752a46a6c21b92e65ac2faafbe3b14216cdc7ada7ebc",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/parquet",
-                    rev: "217de3f4120c4ebf042a79a398a983f21f16b484",
+                    rev: "68160e71843e8fb6d85bd3624b3502bacfb9892b",
                     reference: None,
                     dir: None,
                 ),
@@ -33,7 +33,7 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/s3",
                 major: 2,
-                root: "sha256:1a7a7a674a3be5b7ca7a77a36a04bb6e589e9e1672bbb2037497550f912360ad",
+                root: "sha256:508a1eb167f83e3ebed42d59105eafaea0d9a663079ff9d7009635358fd7d67a",
                 locator: Archive("vendor/s3.hpkg"),
                 authority: [Net, Clock, Random, Tasks, Secret, Cred],
             ),
@@ -47,6 +47,7 @@ pkg_v1.Package(
             ("analytics_laws.hirsel", "analytics"),
             ("sink_laws.hirsel", "sink_laws"),
             ("range_laws.hirsel", "sink_laws"),
+            ("disk_laws.hirsel", "sink_laws"),
         ],
         root_limit: Some(268435456),
         grants: [Tasks, Dir(".")],

@@ -14,14 +14,28 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@531e32a566fcea47c5e1476d6097e4b40a23de1a
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
     with:
       allow: '{".":"Dir,Clock,Random"}'
       # A bound fixture replaces every test Dir, so the PyArrow fixture law runs alone.
       tests: |
         . --grant Tasks --grant Fs --fixture fixtures=fixtures --exact hirsel.ai/analytics@3/sink_laws/pinned_parquet_ranges_match_full_read
-        . --grant Tasks --grant Fs --filter /schema_laws/ --filter /sample/ --filter /analytics/ --filter /sink_laws/dir_sink --filter /sink_laws/object_sink
-      floors: '{". --grant Tasks --grant Fs --fixture fixtures=fixtures --exact hirsel.ai/analytics@3/sink_laws/pinned_parquet_ranges_match_full_read": 1, ". --grant Tasks --grant Fs --filter /schema_laws/ --filter /sample/ --filter /analytics/ --filter /sink_laws/dir_sink --filter /sink_laws/object_sink": 11}'
+        . --grant Tasks --grant Fs --filter /schema_laws/ --filter /sample/ --filter /analytics/ --filter /sink_laws/dir_sink --filter /sink_laws/object_sink --filter /sink_laws/acknowledged_files
+      floors: '{". --grant Tasks --grant Fs --fixture fixtures=fixtures --exact hirsel.ai/analytics@3/sink_laws/pinned_parquet_ranges_match_full_read": 1, ". --grant Tasks --grant Fs --filter /schema_laws/ --filter /sample/ --filter /analytics/ --filter /sink_laws/dir_sink --filter /sink_laws/object_sink --filter /sink_laws/acknowledged_files": 12}'
+      required: |
+        hirsel.ai/analytics@3/analytics/cancelled_producer_finalizes_without_waiting
+        hirsel.ai/analytics@3/analytics/emitted_rows_drain_under_zero_bytes
+        hirsel.ai/analytics@3/analytics/flood_thins_inside_the_admitted_buffers
+        hirsel.ai/analytics@3/analytics/stop_drains_sent_buffers_and_refuses_late_handle_flush
+        hirsel.ai/analytics@3/analytics/variable_width_open_refuses_without_bounded_codec
+        hirsel.ai/analytics@3/analytics/zstd_levels_outside_the_encoder_domain_refuse_analytics
+        hirsel.ai/analytics@3/sample/dyadic_weight_and_rare_key_prefix
+        hirsel.ai/analytics@3/sample/thinning_preserves_mean_weight_and_charges_weight_cap
+        hirsel.ai/analytics@3/schema_laws/flat_codec_schema_with_exact_fixed_maximum
+        hirsel.ai/analytics@3/sink_laws/acknowledged_files_survive_disk_failure_and_power_loss
+        hirsel.ai/analytics@3/sink_laws/dir_sink_replaces_complete_file
+        hirsel.ai/analytics@3/sink_laws/object_sink_reconciles_uncertain_put_by_digest
+        hirsel.ai/analytics@3/sink_laws/pinned_parquet_ranges_match_full_read
 
   interop:
     runs-on: ubuntu-24.04
@@ -36,9 +50,9 @@ jobs:
           ref: a03116dd644d646ed760ecc7628c8138886d3944
           path: ci-testing
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@531e32a566fcea47c5e1476d6097e4b40a23de1a
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
       - id: store
-        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@531e32a566fcea47c5e1476d6097e4b40a23de1a
+        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
       - name: Build the shared staging tool
         working-directory: ci-testing/tools/consumer
         run: hirsel build . --frozen --grant LaunchDir=consumer -o check-tool
@@ -56,8 +70,11 @@ jobs:
       - name: Emit the interop fixture
         working-directory: tools/interop
         run: |
-          mkdir "$GITHUB_WORKSPACE/interop-out"
+          mkdir -p "$GITHUB_WORKSPACE/interop-out/full"
+          sudo mount -t tmpfs -o size=512k,mode=1777 tmpfs "$GITHUB_WORKSPACE/interop-out/full"
           hirsel build . --package-store "${{ steps.store.outputs.path }}" --frozen --set build.root_limit=268435456 --dir "$GITHUB_WORKSPACE/interop-out" --grant Clock -o emit
+          # Fewer handles than files: the sink must not hold one per file.
+          ulimit -n 256
           ./emit
       - uses: actions/setup-python@v5
         with:

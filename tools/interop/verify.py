@@ -1,5 +1,6 @@
 """Check an analytics capture with DuckDB and PyArrow."""
 
+import collections
 import datetime as dt
 import sys
 from pathlib import Path
@@ -63,6 +64,56 @@ def check_typed_capture(root):
     print("typed capture: derived fixed-width values, UTC partition and weighted SQL agree")
 
 
+def sent_events():
+    """The rows tools/interop/main.hirsel emits, from the same formulas."""
+    start = int(dt.datetime(2024, 2, 29, 1, tzinfo=dt.timezone.utc).timestamp()) * 1_000_000
+    order = [*range(20000), *range(0, 20000, 10)]
+    return collections.Counter(
+        (start + i * 5_400_000 - (i % 100 == 99) * 10_800_000_000, i, (i + 1) * 6364136223846793005 % 2**64) for i in order
+    )
+
+
+def stored_events(root):
+    """Each file's rows by both readers, checked against the hour in its path."""
+    con = duckdb.connect()
+    stored = collections.Counter()
+    paths = sorted((root / "events").glob("dt=*/hour=*/*.parquet"))
+    for path in paths:
+        table = pq.read_table(path, partitioning=None)
+        assert table["_sample_interval"].unique().to_pylist() == [1]
+        columns = [table["_time"].cast(pa.int64()), table["id"], table["noise"]]
+        rows = list(zip(*(column.to_pylist() for column in columns)))
+        assert con.execute(
+            "SELECT epoch_us(_time), id, noise FROM read_parquet(?, hive_partitioning=false)",
+            [str(path)],
+        ).fetchall() == rows
+        for micros, number, noise in rows:
+            when = EPOCH + dt.timedelta(microseconds=micros)
+            assert path.parts[-3:-1] == (f"dt={when:%Y-%m-%d}", f"hour={when:%H}")
+            stored[micros, number, noise] += 1
+    return stored, len(paths)
+
+
+def check_events(root):
+    sent = sent_events()
+    whole, short = (
+        tuple(map(int, line.split())) for line in (root / "stats").read_text().splitlines()
+    )
+    stored, files = stored_events(root)
+    assert stored == sent
+    assert whole == (22000, 0, files)
+    print(f"events: {files} files hold every late and repeated row once per send")
+
+    stored, files = stored_events(root / "full")
+    rows, lost, acknowledged = short
+    assert files == acknowledged > 0 and lost > 0
+    assert stored <= sent and stored.total() == rows == 22000 - lost
+    left = [p for p in (root / "full").rglob("*") if p.is_file() and p.suffix != ".parquet"]
+    assert left == []
+    print(f"full disk: {files} acknowledged files are whole and {lost} rows are counted lost")
+
+
 if __name__ == "__main__":
     check_range_fixture()
     check_typed_capture(Path(sys.argv[1]))
+    check_events(Path(sys.argv[1]))
