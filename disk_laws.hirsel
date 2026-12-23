@@ -149,12 +149,12 @@ fn check_disk(d: Dir, seen: Capture) -> Result[(), String] waits {
                 copies += 1
             }
         }
-        if copies
-            > if id == 4 {
-                2u64
-            } else {
-                1u64
-            } {
+        let allowed = if id == 4 {
+            2u64
+        } else {
+            1u64
+        }
+        if copies > allowed {
             return Error("id \(id) is stored \(copies) times")
         }
     }
