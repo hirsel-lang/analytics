@@ -159,8 +159,9 @@ fn check_object(
     source: Bytes,
 ) -> Result[(s3.ETag, parquet.Spans), String] waits {
     let mut client = object_client(endpoint, tasks, c, 2)?
-    let (Ok(_), _) = s3.store(mut client, "events.parquet", clone(source), DEADLINE) else {
-        return Error("fixture upload")
+    let (take uploaded, _) = s3.store(mut client, "events.parquet", clone(source), DEADLINE)
+    if let Error(reason) = uploaded {
+        return Error("fixture upload: \(s3.error_text(reason))")
     }
     scan(s3.opener(client), source)
 }

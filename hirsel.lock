@@ -35,7 +35,7 @@ pkg_v1.Lock(
         ("hirsel.ai/s3@2", LockRow(
             kind: Published(
                 version: "2.0.0",
-                root: "sha256:508a1eb167f83e3ebed42d59105eafaea0d9a663079ff9d7009635358fd7d67a",
+                root: "sha256:81f448cef1cc2f44bfdb6cdd1dedfa0d03ac834451662d5ffbeac4534804098d",
                 source: Archive("vendor/s3.hpkg"),
             ),
             edges: ["hirsel.ai/aws_sigv4@1", "std@1"],
