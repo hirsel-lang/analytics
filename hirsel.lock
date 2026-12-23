@@ -3,7 +3,7 @@ pkg_v1.Lock(
     packages: [
         ("hirsel.ai/analytics@3", LockRow(
             kind: Member(
-                version: "3.0.0",
+                version: "3.0.1",
                 dir: ".",
             ),
             edges: ["hirsel.ai/parquet@2", "hirsel.ai/s3@2", "std@1"],
@@ -18,27 +18,35 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/bitpack@1", LockRow(
             kind: Published(
-                version: "1.1.0",
-                root: "sha256:b6d1d3d7d874d5b52da18e06d1849a47140833cc071ba9ae295b9b292e9f1eb5",
+                version: "1.1.2",
+                root: "sha256:e6b28211153315640fa2714d25e006781507a5a3558fdad70bd1ad792d6a1ef4",
                 source: Via("hirsel.ai/parquet@2"),
             ),
             edges: ["std@1"],
         )),
         ("hirsel.ai/parquet@2", LockRow(
             kind: Published(
-                version: "2.0.0",
-                root: "sha256:46625311bc3ed4599b94752a46a6c21b92e65ac2faafbe3b14216cdc7ada7ebc",
-                source: Git(url: "https://github.com/hirsel-lang/parquet", rev: "68160e71843e8fb6d85bd3624b3502bacfb9892b"),
+                version: "2.0.3",
+                root: "sha256:27d7376ac27b71070a2c5da7defed57b2f66243c1a7c7b756582d1b727267ea8",
+                source: Git(url: "https://github.com/hirsel-lang/parquet", rev: "a793575043b79f45d95722a1a9e57acba3cdd0c9"),
             ),
-            edges: ["hirsel.ai/bitpack@1", "std@1"],
+            edges: ["hirsel.ai/bitpack@1", "hirsel.ai/snappy@1", "std@1"],
         )),
         ("hirsel.ai/s3@2", LockRow(
             kind: Published(
-                version: "2.0.0",
-                root: "sha256:81f448cef1cc2f44bfdb6cdd1dedfa0d03ac834451662d5ffbeac4534804098d",
-                source: Archive("vendor/s3.hpkg"),
+                version: "2.0.2",
+                root: "sha256:093a2028d6d4d8d32d1fa13fddcd1519d0962f7b2acd0c1780b7c8cb50434c5e",
+                source: Git(url: "https://github.com/hirsel-lang/s3", rev: "8d7bfd3d6939314b1826a6420b2b8185a50d568f"),
             ),
             edges: ["hirsel.ai/aws_sigv4@1", "std@1"],
+        )),
+        ("hirsel.ai/snappy@1", LockRow(
+            kind: Published(
+                version: "1.0.0",
+                root: "sha256:123c8e07dbeed1671bc68676ae5c70cadf0efb9645107f2d6d5a14898fb4c8b8",
+                source: Via("hirsel.ai/parquet@2"),
+            ),
+            edges: ["std@1"],
         )),
         ("std@1", LockRow(
             kind: Toolchain,
