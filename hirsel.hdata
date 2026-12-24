@@ -2,7 +2,7 @@ pkg_v1.Workspace(
     members: ["tools/bench"],
     root_package: Some(Package(
         name: "hirsel.ai/analytics",
-        version: "3.0.2",
+        version: "3.0.3",
         min_hirsel: "0.6.0",
         description: Some("Typed event capture into partitioned Parquet files."),
         topics: Some(["analytics", "parquet", "events", "telemetry", "storage"]),
@@ -35,10 +35,10 @@ pkg_v1.Workspace(
                 Published(
                     package: "hirsel.ai/s3",
                     major: 2,
-                    root: "sha256:4233605a303aac3404202e467d2a4440c4b1255e95d6e43b93174536d6c2f3e0",
+                    root: "sha256:96e98f3efe04596996f86bdf5e290aff9f61e25cff21a322e4a1bf1eda38346f",
                     locator: Git(
                         url: "https://github.com/hirsel-lang/s3",
-                        rev: "4b248381370d43d2ff67d1ae271e1143b8066ce8",
+                        rev: "cd6ebccec8a992a8874b7c78b78b0daec5641994",
                         reference: None,
                         dir: None,
                     ),
