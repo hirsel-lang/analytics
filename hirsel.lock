@@ -48,6 +48,13 @@ pkg_v1.Lock(
             ),
             edges: ["std@1"],
         )),
+        ("local/analytics_bench@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "tools/bench",
+            ),
+            edges: ["hirsel.ai/analytics@3", "std@1"],
+        )),
         ("std@1", LockRow(
             kind: Toolchain,
             edges: [],

@@ -1,61 +1,64 @@
-pkg_v1.Package(
-    name: "hirsel.ai/analytics",
-    version: "3.0.2",
-    min_hirsel: "0.6.0",
-    description: Some("Typed event capture into partitioned Parquet files."),
-    topics: Some(["analytics", "parquet", "events", "telemetry", "storage"]),
-    charge: ChargeV1,
-    sources: [
-        ("plan.hirsel", "plan"),
-        ("sample.hirsel", "sample"),
-        ("analytics.hirsel", "analytics"),
-        ("analytics_drain.hirsel", "analytics"),
-        ("sink.hirsel", "sink"),
-    ],
-    dependencies: [
-        (
-            "parquet",
-            Published(
-                package: "hirsel.ai/parquet",
-                major: 2,
-                root: "sha256:27d7376ac27b71070a2c5da7defed57b2f66243c1a7c7b756582d1b727267ea8",
-                locator: Git(
-                    url: "https://github.com/hirsel-lang/parquet",
-                    rev: "a793575043b79f45d95722a1a9e57acba3cdd0c9",
-                    reference: None,
-                    dir: None,
-                ),
-                authority: [Dir, Tasks],
-            ),
-        ),
-        (
-            "s3",
-            Published(
-                package: "hirsel.ai/s3",
-                major: 2,
-                root: "sha256:4233605a303aac3404202e467d2a4440c4b1255e95d6e43b93174536d6c2f3e0",
-                locator: Git(
-                    url: "https://github.com/hirsel-lang/s3",
-                    rev: "4b248381370d43d2ff67d1ae271e1143b8066ce8",
-                    reference: None,
-                    dir: None,
-                ),
-                authority: [Net, Clock, Random, Tasks, Secret, Cred],
-            ),
-        ),
-        ("std", Toolchain(package: "std", major: 1, authority: [])),
-    ],
-    tests: Some(Tests(
+pkg_v1.Workspace(
+    members: ["tools/bench"],
+    root_package: Some(Package(
+        name: "hirsel.ai/analytics",
+        version: "3.0.2",
+        min_hirsel: "0.6.0",
+        description: Some("Typed event capture into partitioned Parquet files."),
+        topics: Some(["analytics", "parquet", "events", "telemetry", "storage"]),
+        charge: ChargeV1,
         sources: [
-            ("schema_laws.hirsel", "schema_laws"),
-            ("sample_laws.hirsel", "sample"),
-            ("analytics_laws.hirsel", "analytics"),
-            ("sink_laws.hirsel", "sink_laws"),
-            ("range_laws.hirsel", "sink_laws"),
-            ("disk_laws.hirsel", "sink_laws"),
+            ("plan.hirsel", "plan"),
+            ("sample.hirsel", "sample"),
+            ("analytics.hirsel", "analytics"),
+            ("analytics_drain.hirsel", "analytics"),
+            ("sink.hirsel", "sink"),
         ],
-        root_limit: Some(268435456),
-        grants: [Tasks, Dir(".")],
-        runs: [],
+        dependencies: [
+            (
+                "parquet",
+                Published(
+                    package: "hirsel.ai/parquet",
+                    major: 2,
+                    root: "sha256:27d7376ac27b71070a2c5da7defed57b2f66243c1a7c7b756582d1b727267ea8",
+                    locator: Git(
+                        url: "https://github.com/hirsel-lang/parquet",
+                        rev: "a793575043b79f45d95722a1a9e57acba3cdd0c9",
+                        reference: None,
+                        dir: None,
+                    ),
+                    authority: [Dir, Tasks],
+                ),
+            ),
+            (
+                "s3",
+                Published(
+                    package: "hirsel.ai/s3",
+                    major: 2,
+                    root: "sha256:4233605a303aac3404202e467d2a4440c4b1255e95d6e43b93174536d6c2f3e0",
+                    locator: Git(
+                        url: "https://github.com/hirsel-lang/s3",
+                        rev: "4b248381370d43d2ff67d1ae271e1143b8066ce8",
+                        reference: None,
+                        dir: None,
+                    ),
+                    authority: [Net, Clock, Random, Tasks, Secret, Cred],
+                ),
+            ),
+            ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ],
+        tests: Some(Tests(
+            sources: [
+                ("schema_laws.hirsel", "schema_laws"),
+                ("sample_laws.hirsel", "sample"),
+                ("analytics_laws.hirsel", "analytics"),
+                ("sink_laws.hirsel", "sink_laws"),
+                ("range_laws.hirsel", "sink_laws"),
+                ("disk_laws.hirsel", "sink_laws"),
+            ],
+            root_limit: Some(268435456),
+            grants: [Tasks, Dir(".")],
+            runs: [],
+        )),
     )),
 )

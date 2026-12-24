@@ -124,10 +124,15 @@ meaning of an existing name stable.
 hirsel test . --all --locked --rerun --test-timeout 300 -j 2 --grant Tasks --grant Fs
 ```
 
+`tools/bench` times capture and drain with this checkout's sources:
+
+```sh
+hirsel run tools/bench --release
+```
+
 The interop job in [laws.yml](.github/workflows/laws.yml) packs the package,
-stages `tools/interop` and `tools/bench` against that archive with the shared
-staging tool from `hirsel-lang/testing`, emits the fixture natively and checks
-it with the pinned readers:
+binds the archive to a copy of `tools/interop` with `hirsel add`, emits the
+fixture natively and checks it with the pinned readers:
 
 ```sh
 python -m pip install --require-hashes -r tools/interop/requirements.txt

@@ -1,0 +1,22 @@
+pkg_v1.Package(
+    name: "local/analytics_bench",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    description: Some("Time to capture and drain typed events."),
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        (
+            "analytics",
+            Path(
+                package: "hirsel.ai/analytics",
+                major: 3,
+                path: "../..",
+                authority: [Dir, Clock, Random, Net, Tasks, Secret, Cred],
+            ),
+        ),
+    ],
+    program: Some(Program(module: Some("main"), grants: Some([Clock, Stdout]))),
+    build: Some(Build(root_limit: Some(268435456))),
+)
