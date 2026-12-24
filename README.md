@@ -121,8 +121,15 @@ meaning of an existing name stable.
 ## Verification
 
 ```sh
-hirsel test . --all --locked --rerun --test-timeout 300 -j 2 --grant Tasks --grant Fs
+hirsel test . --all --locked --rerun --test-timeout 300 -j 2 --grant Tasks --grant Fs \
+    --filter /schema_laws/ --filter /sample/ --filter /analytics/ \
+    --filter /sink_laws/dir_sink --filter /sink_laws/object_sink --filter /sink_laws/acknowledged_files
+hirsel test . --all --locked --rerun --test-timeout 300 --grant Tasks --grant Fs \
+    --fixture fixtures=fixtures \
+    --exact hirsel.ai/analytics@3/sink_laws/pinned_parquet_ranges_match_full_read
 ```
+
+The PyArrow fixture law runs alone because a bound fixture replaces every test `Dir`.
 
 `tools/bench` times capture and drain with this checkout's sources:
 
