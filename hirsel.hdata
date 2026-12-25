@@ -20,10 +20,10 @@ pkg_v1.Workspace(
                 Published(
                     package: "hirsel.ai/parquet",
                     major: 2,
-                    root: "sha256:27d7376ac27b71070a2c5da7defed57b2f66243c1a7c7b756582d1b727267ea8",
+                    root: "sha256:db9b83f5b6e501f142181d51bf18c03b78b5bc667b5ab663466602aa899d7b21",
                     locator: Git(
                         url: "https://github.com/hirsel-lang/parquet",
-                        rev: "a793575043b79f45d95722a1a9e57acba3cdd0c9",
+                        rev: "944e942cbfd7c43bc1f7e27e263704f414f39060",
                         reference: None,
                         dir: None,
                     ),
