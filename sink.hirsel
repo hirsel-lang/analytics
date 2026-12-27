@@ -6,7 +6,7 @@ fn outcome(e: s3.Error) -> analytics.Put {
     match e {
         Retriable(_) => Retry,
         Uncertain(_) => Retry,
-        _ => Fatal,
+        s3.Fatal(..) | s3.TooLarge | s3.NotFound | s3.Precondition => Fatal,
     }
 }
 
@@ -88,7 +88,11 @@ fn directory_in(d: Dir, parent: String, child: String) -> Result[(), IoError] wa
     match std.dir.create_dir(d, child) {
         Ok(()) => (),
         Error(Exists) => (),
-        Error(err) => return Error(err),
+        Error(NotFound) => return Error(NotFound),
+        Error(Denied) => return Error(Denied),
+        Error(Closed) => return Error(Closed),
+        Error(Other(e)) => return Error(Other(e)),
+        Error(NoSpace) => return Error(NoSpace),
     }
     host.sync_dir_at(d, parent)
 }

@@ -432,7 +432,7 @@ fn rotate[T: codec](mut state: HandleState[T]) {
                     lose(mut state.delta, n, weight)
                     state.closed = true
                 },
-                _ => {
+                Ok(..) | Error(Full(..) | Closed(Data(..) | Stop(..))) => {
                     // The queue has one slot for each allocated buffer plus the stop message.
                     fail("analytics channel buffer count invariant")
                 },

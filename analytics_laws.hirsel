@@ -76,7 +76,13 @@ pub fn variable_width_open_refuses_without_bounded_codec() -> Result[(), String]
     )
     match new(take config, c, std.codec.of()) {
         Error(BoundedCodecUnavailable) => Ok(()),
-        _ => Error("variable-width rows require a non-growing codec admission API"),
+        Ok(..)
+            | Error(
+                analytics.Schema(..)
+                    | analytics.BoundedCodecUnavailable
+                    | analytics.Config(..)
+                    | analytics.Capacity(..),
+            ) => Error("variable-width rows require a non-growing codec admission API"),
     }
 }
 
@@ -214,7 +220,15 @@ pub fn zstd_levels_outside_the_encoder_domain_refuse_analytics() -> Result[(), S
         }
         match new(take config, c, std.codec.of()) {
             Error(Config(_)) => (),
-            _ => return Error("invalid Zstd levels must refuse analytics construction with Config"),
+            Ok(..)
+                | Error(
+                    analytics.Schema(..)
+                        | analytics.BoundedCodecUnavailable
+                        | analytics.Config(..)
+                        | analytics.Capacity(..),
+                ) => return Error(
+                "invalid Zstd levels must refuse analytics construction with Config",
+            ),
         }
     }
     Ok(())

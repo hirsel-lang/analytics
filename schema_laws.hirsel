@@ -57,15 +57,24 @@ pub fn flat_codec_schema_with_exact_fixed_maximum() -> Result[(), String] {
     }
     match plan.of((std.codec.of() : std.codec.Codec[BadShape])) {
         Error(Unsupported(name)) if name == "time" => (),
-        _ => return Error("a record shape with unsigned micros must refuse"),
+        Ok(..)
+            | Error(
+                plan.Unsupported(..) | plan.Reserved(..) | plan.Empty | plan.NotRecord,
+            ) => return Error("a record shape with unsigned micros must refuse"),
     }
     match plan.of((std.codec.of() : std.codec.Codec[ReservedField])) {
         Error(Reserved(name)) if name == "_sample_interval" => (),
-        _ => return Error("reserved fields must refuse"),
+        Ok(..)
+            | Error(
+                plan.Unsupported(..) | plan.Reserved(..) | plan.Empty | plan.NotRecord,
+            ) => return Error("reserved fields must refuse"),
     }
     match plan.of((std.codec.of() : std.codec.Codec[BadList])) {
         Error(Unsupported(name)) if name == "denied" => (),
-        _ => return Error("non-byte lists must refuse"),
+        Ok(..)
+            | Error(
+                plan.Unsupported(..) | plan.Reserved(..) | plan.Empty | plan.NotRecord,
+            ) => return Error("non-byte lists must refuse"),
     }
     Ok(())
 }
