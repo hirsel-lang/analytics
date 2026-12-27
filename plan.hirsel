@@ -174,17 +174,10 @@ pub fn shred(
 ) -> Result[(), std.codec.DecodeError] {
     let mut at = 0u64
     let count = list.len(p.wire)
-    let mut values: List[Decoded] = list.with_capacity(count)
-    for index in 0u64 .. count {
-        list.push(mut values, read_field(p, index, row, mut at)?)
-    }
-    if at != list.len(row) {
-        return Error(Trailing(at))
-    }
     parquet.push_i64(mut w, timestamp)
     parquet.push_u64(mut w, int.widen(weight))
-    for v in values {
-        match v {
+    for index in 0u64 .. count {
+        match read_field(p, index, row, mut at)? {
             Missing => parquet.push_null(mut w),
             Boolean(x) => parquet.push_bool(mut w, x),
             Signed(x) => parquet.push_i64(mut w, x),
@@ -192,6 +185,9 @@ pub fn shred(
             Real(x) => parquet.push_f64(mut w, x),
             Octets(x) => parquet.push_bytes(mut w, x),
         }
+    }
+    if at != list.len(row) {
+        return Error(Trailing(at))
     }
     Ok(())
 }
