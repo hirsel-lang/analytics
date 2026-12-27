@@ -165,6 +165,7 @@ fn read_field(
 }
 
 /// Append a row from the codec used to construct p. Includes the two system columns.
+/// After an error `w` may hold part of the row: drop it, do not finish the file.
 pub fn shred(
     p: Plan,
     timestamp: i64,
