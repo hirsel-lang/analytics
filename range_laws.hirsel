@@ -2,7 +2,7 @@
 // The laws bind that directory with `--fixture fixtures=fixtures`.
 // Its full read gives id = 0..127, value = id % 32, and 1024 copies of the
 // id byte between the two fields. Each group has 32 rows.
-type Hit: key + codec {
+pub type Hit: key + buildable {
     id: u64,
     value: u64,
 }
