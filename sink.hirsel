@@ -10,12 +10,7 @@ fn outcome(e: s3.Error) -> analytics.Put {
     }
 }
 
-fn same_object(
-    mut client: s3.Client,
-    key: String,
-    body: Bytes,
-    deadline: u64,
-) -> analytics.Put waits {
+fn same_object(mut client: s3.Client, key: String, body: Bytes, deadline: u64) -> analytics.Put {
     let opening = s3.opener(client)
     let before = match s3.stat(opening, key, Latest, deadline) {
         Ok(take meta) => take meta,
@@ -73,7 +68,7 @@ pub fn to_object(
     key: String,
     take body: Bytes,
     timeout_ms: u64,
-) -> (analytics.Put, Bytes) waits {
+) -> (analytics.Put, Bytes) {
     let deadline = s3.deadline_after_ms(client, timeout_ms)
     let (result, take returned) = s3.store_no_clobber(mut client, key, take body, deadline)
     let status: analytics.Put = match result {
@@ -84,7 +79,7 @@ pub fn to_object(
     (status, take returned)
 }
 
-fn directory_in(d: Dir, parent: String, child: String) -> Result[(), IoError] waits {
+fn directory_in(d: Dir, parent: String, child: String) -> Result[(), IoError] {
     match std.dir.create_dir(d, child) {
         Ok(()) => (),
         Error(Exists) => (),
@@ -98,7 +93,7 @@ fn directory_in(d: Dir, parent: String, child: String) -> Result[(), IoError] wa
 }
 
 // A Dir handle stays open until the run ends, so partitions are reached by path.
-fn partition(d: Dir, name: String, day: String, hour: String) -> Result[String, IoError] waits {
+fn partition(d: Dir, name: String, day: String, hour: String) -> Result[String, IoError] {
     let date = "\(name)/\(day)"
     let full = "\(date)/\(hour)"
     directory_in(d, "", name)?
@@ -109,7 +104,7 @@ fn partition(d: Dir, name: String, day: String, hour: String) -> Result[String, 
     Ok(take full)
 }
 
-fn write_synced(d: Dir, path: String, body: Bytes) -> Result[(), IoError] waits {
+fn write_synced(d: Dir, path: String, body: Bytes) -> Result[(), IoError] {
     let mut f = host.open(d, path, Write)?
     if let Error(e) = host.write(mut f, body) {
         return Error(e.error)
@@ -170,7 +165,7 @@ fn canonical(name: String, day: String, hour: String, basename: String) -> bool 
     true
 }
 
-fn write_file(d: Dir, key: String, body: Bytes) -> analytics.Put waits {
+fn write_file(d: Dir, key: String, body: Bytes) -> analytics.Put {
     let Some((name, a)) = std.string.next_split(key, 0, "/") else {
         return Fatal
     }
@@ -204,7 +199,7 @@ fn write_file(d: Dir, key: String, body: Bytes) -> analytics.Put waits {
     }
 }
 
-pub fn to_dir(d: Dir, key: String, take body: Bytes) -> (analytics.Put, Bytes) waits {
+pub fn to_dir(d: Dir, key: String, take body: Bytes) -> (analytics.Put, Bytes) {
     let status = write_file(d, key, body)
     (status, take body)
 }

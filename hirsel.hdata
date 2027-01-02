@@ -20,12 +20,10 @@ pkg_v1.Workspace(
                 Published(
                     package: "hirsel.ai/parquet",
                     major: 3,
-                    root: "sha256:f25574dfd4fd184f5d54d537b7ab0068b421cc1d141f11f717434bc8fb775fcb",
+                    root: "sha256:64604b65cad071ec5e2c13b02a3460c091be5b04bf1440d06baea9b550038b51",
                     locator: Git(
                         url: "https://github.com/hirsel-lang/parquet",
-                        rev: "4fbe224b1bdb8ec1ccf9903c60c0c439ef8eddd0",
-                        reference: None,
-                        dir: None,
+                        rev: "10c6a60b04a09e6be5deff4f304620fb7d7d52b1",
                     ),
                     authority: [Tasks],
                 ),
@@ -35,10 +33,10 @@ pkg_v1.Workspace(
                 Published(
                     package: "hirsel.ai/s3",
                     major: 2,
-                    root: "sha256:96e98f3efe04596996f86bdf5e290aff9f61e25cff21a322e4a1bf1eda38346f",
+                    root: "sha256:3f0aa32c7c4453dc2095cccde1e01b5578b2bb539e097f228526d82150647604",
                     locator: Git(
                         url: "https://github.com/hirsel-lang/s3",
-                        rev: "a64bce9feeae3bef725573160fbf7d453a9fa3be",
+                        rev: "185b5df1114030d1605eba5e217d36489618ec8e",
                     ),
                     authority: [Net, Clock, Random, Tasks, Secret, Cred],
                 ),

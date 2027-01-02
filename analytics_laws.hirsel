@@ -7,7 +7,7 @@ fn by_latency(e: Event) -> u64 {
 }
 
 @test
-pub fn emitted_rows_drain_under_zero_bytes() -> Result[(), String] waits {
+pub fn emitted_rows_drain_under_zero_bytes() -> Result[(), String] {
     let (clock, _) = provide.clock(1000, 3600000)
     let mut config = spec("fixed", 42, by_latency)
     config.handles = 1
@@ -87,7 +87,7 @@ pub fn variable_width_open_refuses_without_bounded_codec() -> Result[(), String]
 }
 
 @test
-pub fn flood_thins_inside_the_admitted_buffers() -> Result[(), String] waits {
+pub fn flood_thins_inside_the_admitted_buffers() -> Result[(), String] {
     let (c, _) = provide.clock(0, 0)
     let mut cfg = spec("flood", 177, by_latency)
     cfg.handles = 1
@@ -127,7 +127,7 @@ pub fn flood_thins_inside_the_admitted_buffers() -> Result[(), String] waits {
 }
 
 @test
-pub fn stop_drains_sent_buffers_and_refuses_late_handle_flush() -> Result[(), String] waits {
+pub fn stop_drains_sent_buffers_and_refuses_late_handle_flush() -> Result[(), String] {
     let (c, hand0) = provide.clock(0, 0)
     let mut hand = take hand0
     let mut proof = spec("shutdown", 99, by_latency)
@@ -163,7 +163,7 @@ type Parked: send {
     park: Receiver[()],
 }
 
-fn park_after_emit(take p: Parked) waits {
+fn park_after_emit(take p: Parked) {
     let Parked(producer: take producer, ready: take ready, park: take park) = take p
     let mut h = take producer
     emit_at(mut h, 0, Event(latency_us: 37))
@@ -172,7 +172,7 @@ fn park_after_emit(take p: Parked) waits {
 }
 
 @test
-pub fn cancelled_producer_finalizes_without_waiting(tasks: Tasks) -> Result[(), String] waits {
+pub fn cancelled_producer_finalizes_without_waiting(tasks: Tasks) -> Result[(), String] {
     let (c, _) = provide.clock(0, 0)
     let mut cfg = spec("cancel", 9, by_latency)
     cfg.handles = 1

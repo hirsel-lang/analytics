@@ -72,8 +72,8 @@ fn delivery(
     clock: Clock,
     deadline: u64,
     mut totals: Stats,
-    put: scoped fn(String, take Bytes) -> (Put, Bytes) waits,
-) -> bool waits {
+    put: scoped fn(String, take Bytes) -> (Put, Bytes),
+) -> bool {
     let mut body = take bytes0
     let mut backoff = 100000000u64
     loop {
@@ -99,11 +99,7 @@ fn delivery(
     }
 }
 
-fn publish_file(
-    d: Drain,
-    mut state: Progress,
-    put: scoped fn(String, take Bytes) -> (Put, Bytes) waits,
-) waits {
+fn publish_file(d: Drain, mut state: Progress, put: scoped fn(String, take Bytes) -> (Put, Bytes)) {
     let Some(take file) = replace(mut state.current, None) else {
         return
     }
@@ -157,8 +153,8 @@ fn consume(
     d: Drain,
     mut state: Progress,
     batch: Batch,
-    put: scoped fn(String, take Bytes) -> (Put, Bytes) waits,
-) waits {
+    put: scoped fn(String, take Bytes) -> (Put, Bytes),
+) {
     let mut at = 0u64
     merge(mut state.totals, batch.delta)
     let columns = list.len(d.plan.columns)
@@ -206,10 +202,7 @@ fn consume(
     }
 }
 
-pub fn drain(
-    take d: Drain,
-    put: scoped fn(String, take Bytes) -> (Put, Bytes) waits,
-) -> Stats waits {
+pub fn drain(take d: Drain, put: scoped fn(String, take Bytes) -> (Put, Bytes)) -> Stats {
     let mut state = Progress(
         current: None,
         totals: empty_stats(),

@@ -21,7 +21,7 @@ fn stage(
     revision: s3.Revision,
     mut cache: Cache,
     wanted: parquet.Spans,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let mut missing: parquet.Spans = []
     let mut requests: List[s3.GetRange] = []
     for (lo, len) in wanted {
@@ -70,7 +70,7 @@ fn open_remote(
     revision: s3.Revision,
     size: u64,
     mut cache: Cache,
-) -> Result[parquet.File, String] waits {
+) -> Result[parquet.File, String] {
     for _ in 0u64 .. 3 {
         let opening = parquet.open_staged(size, cache.data, cache.spans, parquet.limits())
             ?=> |_| "invalid footer"
@@ -88,7 +88,7 @@ fn select_rows(
     size: u64,
     mut cache: Cache,
     pred: parquet.Pred,
-) -> Result[List[Hit], String] waits {
+) -> Result[List[Hit], String] {
     let f = open_remote(o, revision, size, mut cache)?
     let r: parquet.Reader[Hit] = parquet.reader(f, Exact) ?=> |_| "binding"
     let plan = parquet.plan(f, parquet.typed_query(r, None, Some(clone(pred)))) ?=> |_| "plan"
@@ -105,7 +105,7 @@ fn select_rows(
     Ok(take rows)
 }
 
-fn scan(o: s3.Opener, source: Bytes) -> Result[(s3.ETag, parquet.Spans), String] waits {
+fn scan(o: s3.Opener, source: Bytes) -> Result[(s3.ETag, parquet.Spans), String] {
     let meta = s3.stat(o, "events.parquet", Latest, DEADLINE) ?=> |_| "HEAD"
     if meta.size != list.len(source) {
         return Error("wrong object size")
@@ -157,7 +157,7 @@ fn check_object(
     tasks: Tasks,
     c: Clock,
     source: Bytes,
-) -> Result[(s3.ETag, parquet.Spans), String] waits {
+) -> Result[(s3.ETag, parquet.Spans), String] {
     let mut client = object_client(endpoint, tasks, c, 2)?
     let (take uploaded, _) = s3.store(mut client, "events.parquet", clone(source), DEADLINE)
     if let Error(reason) = uploaded {
@@ -167,10 +167,7 @@ fn check_object(
 }
 
 @test
-pub fn pinned_parquet_ranges_match_full_read(
-    tasks: Tasks,
-    fixtures: Dir,
-) -> Result[(), String] waits {
+pub fn pinned_parquet_ranges_match_full_read(tasks: Tasks, fixtures: Dir) -> Result[(), String] {
     let mut source: Bytes = []
     std.file.read(fixtures, mut source, "events.parquet") ?=> |_| "missing PyArrow fixture"
     let mut config = sim_config()

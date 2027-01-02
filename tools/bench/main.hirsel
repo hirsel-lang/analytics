@@ -36,7 +36,7 @@ fn measure(c: Clock, stamped: bool) -> u64 {
     elapsed
 }
 
-pub fn main(c: Clock, out: Stdout) -> Result[(), Exit] waits {
+pub fn main(c: Clock, out: Stdout) -> Result[(), Exit] {
     let _ = measure(c, false)
     let _ = measure(c, true)
     for pair in 0u64 .. 60 {

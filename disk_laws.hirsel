@@ -31,7 +31,7 @@ type Disk: send {
     clock: Clock,
 }
 
-fn serve_disk(take job: Disk) -> std.sim.fs.Fs waits {
+fn serve_disk(take job: Disk) -> std.sim.fs.Fs {
     let Disk(image: take saved, plan: take decisions, port: take port, clock) = take job
     let mut image = take saved
     let mut plan = take decisions
@@ -44,7 +44,7 @@ type Capture {
     stored: List[String],
 }
 
-fn capture(d: Dir, c: Clock) -> Capture waits {
+fn capture(d: Dir, c: Clock) -> Capture {
     let mut config = analytics.spec(
         "visits",
         7,
@@ -67,7 +67,7 @@ fn capture(d: Dir, c: Clock) -> Capture waits {
     let mut stored: List[String] = list.new()
     let stats = analytics.drain(
         take output,
-        scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) waits {
+        scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) {
             let (put, take back) = sink.to_dir(d, key, take body)
             if let Stored = put {
                 list.push(mut stored, clone(key))
@@ -104,7 +104,7 @@ fn file_rows(data: Bytes) -> Result[List[(i64, u64)], String] {
     Ok(take out)
 }
 
-fn check_disk(d: Dir, seen: Capture) -> Result[(), String] waits {
+fn check_disk(d: Dir, seen: Capture) -> Result[(), String] {
     let mut names: List[String] = list.new()
     let mut w = std.dir.walk(d, None)
     loop {
@@ -175,7 +175,7 @@ fn cut(keep: bool) -> std.sim.world.Plan {
     )
 }
 
-fn sweep(tasks: Tasks, c: Clock) -> Result[(), String] waits {
+fn sweep(tasks: Tasks, c: Clock) -> Result[(), String] {
     let mut lost = 0u64
     let mut retried = 0u64
     let mut site = 0u64
@@ -222,9 +222,7 @@ fn sweep(tasks: Tasks, c: Clock) -> Result[(), String] waits {
 }
 
 @test
-pub fn acknowledged_files_survive_disk_failure_and_power_loss(
-    tasks: Tasks,
-) -> Result[(), String] waits {
+pub fn acknowledged_files_survive_disk_failure_and_power_loss(tasks: Tasks) -> Result[(), String] {
     let (take world, c) = std.sim.world.new(11, 0, 0)
     let mut driver = task.spawn(tasks, bytes 65536, take world, std.sim.world.drive_until_cancelled)
     let checked = sweep(tasks, c)

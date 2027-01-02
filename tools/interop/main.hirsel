@@ -17,7 +17,7 @@ type Fixed: codec {
     optional: Option[u32],
 }
 
-fn fixed_capture(d: Dir, c: Clock) -> Result[(), Exit] waits {
+fn fixed_capture(d: Dir, c: Clock) -> Result[(), Exit] {
     let mut cfg = analytics.spec(
         "typed",
         15,
@@ -60,7 +60,7 @@ fn fixed_capture(d: Dir, c: Clock) -> Result[(), Exit] waits {
     analytics.stop(take table, 0)
     let report = analytics.drain(
         take writer,
-        scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) waits {
+        scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) {
             analytics.sink.to_dir(d, key, take body)
         },
     )
@@ -99,8 +99,8 @@ fn at(i: u64) -> i64 {
 fn events(
     c: Clock,
     take name: String,
-    put: scoped fn(String, take Bytes) -> (analytics.Put, Bytes) waits,
-) -> analytics.Stats waits {
+    put: scoped fn(String, take Bytes) -> (analytics.Put, Bytes),
+) -> analytics.Stats {
     let mut cfg = analytics.spec(
         take name,
         29,
@@ -128,12 +128,12 @@ fn events(
     analytics.drain(take writer, put)
 }
 
-pub fn main(d: Dir, c: Clock) -> Result[(), Exit] waits {
+pub fn main(d: Dir, c: Clock) -> Result[(), Exit] {
     fixed_capture(d, c)?
     let whole = events(
         c,
         "events",
-        scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) waits {
+        scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) {
             analytics.sink.to_dir(d, key, take body)
         },
     )
@@ -142,7 +142,7 @@ pub fn main(d: Dir, c: Clock) -> Result[(), Exit] waits {
     let short = events(
         c,
         "events",
-        scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) waits {
+        scoped fn(key: String, take body: Bytes) -> (analytics.Put, Bytes) {
             analytics.sink.to_dir(full, key, take body)
         },
     )

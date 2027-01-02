@@ -1,5 +1,5 @@
 @test
-pub fn dir_sink_replaces_complete_file(d: Dir) -> Result[(), String] waits {
+pub fn dir_sink_replaces_complete_file(d: Dir) -> Result[(), String] {
     let key = "requests/dt=1969-12-31/hour=23/000000000000002a-0000000000000000.parquet"
     let (first, _) = sink.to_dir(d, key, b"first")
     let (second, _) = sink.to_dir(d, key, b"complete replacement")
@@ -21,7 +21,7 @@ pub fn dir_sink_replaces_complete_file(d: Dir) -> Result[(), String] waits {
     }
 }
 
-fn drive_time(take world0: std.sim.world.World) waits {
+fn drive_time(take world0: std.sim.world.World) {
     let mut world = take world0
     std.sim.world.run(mut world)
 }
@@ -117,7 +117,7 @@ fn object_client(
     tasks: Tasks,
     c: Clock,
     width: u64,
-) -> Result[s3.Client, String] waits {
+) -> Result[s3.Client, String] {
     let bucket = s3.Bucket(
         endpoint: "http://s3.test:8080",
         aws_region: "us-east-1",
@@ -144,7 +144,7 @@ fn object_client(
     Ok(take opened)
 }
 
-fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), String] waits {
+fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), String] {
     let mut client = object_client(endpoint, tasks, c, 1)?
     let key = "requests/dt=2013-05-24/hour=00/0000000000000007-0000000000000000.parquet"
     let mut payload: Bytes = list.with_capacity(70000)
@@ -173,7 +173,7 @@ fn store_check(endpoint: s3.sim.Endpoint, tasks: Tasks, c: Clock) -> Result[(), 
 }
 
 @test
-pub fn object_sink_reconciles_uncertain_put_by_digest(tasks: Tasks) -> Result[(), String] waits {
+pub fn object_sink_reconciles_uncertain_put_by_digest(tasks: Tasks) -> Result[(), String] {
     let (take world, c) = std.sim.world.new(7, 0, 1369353600000)
     let driver = task.spawn(tasks, bytes 65536, take world, drive_time)
     let (
